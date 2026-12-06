@@ -11,6 +11,7 @@ var _y := 40.0
 var _items: Array[Control] = []
 var _closing := false
 var _rest_y := 0.0
+var _outside_press := false
 
 
 static func open(parent: Control, width := 560.0) -> Sheet:
@@ -90,9 +91,20 @@ func is_closing() -> bool:
 	return _closing
 
 
+## A tap outside the card dismisses it on release. Closing on press would let the
+## release fall through to whatever is underneath (e.g. open another game).
 func _gui_input(e: InputEvent) -> void:
-	if dismissable and e is InputEventMouseButton and e.pressed and not card.get_rect().has_point(e.position):
-		close()
+	var mb := e as InputEventMouseButton
+	if not mb or mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	accept_event()
+	var outside := not card.get_rect().has_point(mb.position)
+	if mb.pressed:
+		_outside_press = outside
+	elif _outside_press:
+		_outside_press = false
+		if dismissable and outside:
+			close()
 
 
 func add_toggle(text: String, value: bool, cb: Callable) -> void:
