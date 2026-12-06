@@ -115,7 +115,7 @@ try {
 	$code = Get-PresetValue "version/code"
 
 	Write-Host "Pushing main ($sha)"
-	git push origin main
+	git push origin main 2>&1 | ForEach-Object { "$_" }
 	if ($LASTEXITCODE -ne 0) { throw "git push failed" }
 
 	$notes = "PuzzleJar $name (version code $code), built from $sha.`n`n" +
