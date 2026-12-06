@@ -10,6 +10,7 @@ build/*
 
 # Android signing / artifacts (keys/ holds the release keystore + password: back it up, never commit)
 keys/
+*.zip
 *.keystore
 *.jks
 *.apk

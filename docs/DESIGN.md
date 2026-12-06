@@ -26,6 +26,10 @@ tap it to shake it, tilt the phone to slosh it.
 | **Jam Roll** | Roll over anything smaller than you; reach the target size in time | One thumb, fixed camera, picnic blanket | Enough small stuff at every size to pass the target (time is not proven) |
 | **One Thread** | One line through every square, beads in order | Walls at some difficulties | At least one solution (built from a real full-board path) |
 | **Glow Jars** | Turn tiles until every firefly jar is lit | Light visibly flows outward | Solvable, no loops (built from a spanning tree) |
+| **Glow Hive** | Glow Jars on hexagons (6 turns per tile) | Same scene, `hex` when the id is `glow_hive` | Same spanning-tree guarantee |
+| **Sticker Sheet** | Nonogram: clues count filled runs | Solving peels off a coloured sticker | Exactly one answer, reachable by line logic alone (cells given away where it sticks) |
+| **Lunchbox** | Pack every snack into the box, no gaps | Drag to move, tap to turn; spare snacks and sauce cups later | Solvable with turns only (the box is cut into the pieces) |
+| **Nibble** | Send nibblers to eat the picture from the outside in | Few seats; a nibbler sits until it's eaten its fill | Sending lane fronts in the generator's order always clears it |
 
 Themes, names and art are our own; only genre-level mechanics are shared with other games.
 
@@ -37,6 +41,15 @@ Themes, names and art are our own; only genre-level mechanics are shared with ot
 - So belt direction and jar order matter, and when a jar empties, whoever comes round first gets in.
 - Generator: smallest belt a solver can manage, widened until a simulated casual player jams about as often
   as the difficulty asks. The solver models the settled game, and jar order is belt order.
+- "Tightest" is found by walking down from a roomy belt; one failure gets a second look with 3x the
+  search budget before it counts. It's as tight as a hard search finds, not a proof.
+- Twin jars: some colours get two jars (8 candies), so a candy may have two homes. Auto adds them from
+  difficulty 7; the Twin jars option forces None / Some / Half / All.
+- Belt room option: Tight (= tightest), Snug (tightest + 1), Roomy, Huge, or Auto (casual-jam tuning).
+  Snug is last only because option choices are append-only.
+- Up to 10 jars sit inside a closed rectangle belt. More jars use a snake: lanes of up to 6 jars with
+  U-turns, and the open end dives into a tunnel that comes back out at the start (dotted trail, candies
+  hidden while underground). This keeps 16+ jars on a phone screen. Generator `gen` is 2.
 
 ### Clack
 
@@ -133,6 +146,35 @@ Turn-based blobs versus robots on Hold Out's terrain. Last team standing wins; n
   and score harm done minus harm taken. Difficulty sets hand shake, places considered, items, health and numbers.
 - Continue restores the battle from the last moment it was calm on your turn (terrain is zstd'd, 30-70 KB).
 
+### Sticker Sheet (`games/sticker_sheet`)
+
+- Drag along a row or column to paint (the stroke locks to the first direction moved; dragging back
+  un-paints). The Fill / Cross toggle sits under the board; right-click always crosses.
+- Pictures: generated "critters" (mirrored blobs with eye holes, `Pixels.critter`) or hand-drawn treats
+  (`core/pixels.gd`, shared with Nibble). Auto uses treats at 6-8.
+- `nono.gd`: a DP line solver run to a fixpoint. The generator keeps the critter that leaves fewest
+  unknowns (24 tries), then gives away cells until the line solver finishes. So: unique, no guessing.
+- Options: pictures, critter size, point out mistakes, cross out finished lines.
+
+### Lunchbox (`games/lunchbox`)
+
+- `lunch_gen.gd` cuts the box (minus sauce-cup holes) into polyominoes: grow from the most hemmed-in
+  free cell, fold stubs into neighbours, retry if more than a third are straight bars. Spare pieces are
+  random blobs added on top. Pieces turn, never flip.
+- Not checked: how many other ways a box can be packed (easier than intended, never harder).
+- Hint places one piece where the generator had it and bumps anything in the way back to the tray.
+
+### Nibble (`games/nibble`)
+
+- Picture: posterized noise ("swirls") or a treat on two-tone striped sky, 10-24 cells wide.
+- Rules (`nibble_sim.gd`): a cell is exposed on the edge or next to an eaten cell. Seated nibblers eat
+  exposed cells of their colour a ring at a time, in arrival order, until their count is used up, then
+  leave. All seats waiting and nobody able to bite = too full (undo or retry).
+- Generator plays a sim with fewer seats than the player gets (slack 3 at Gentle, 0 at 10), and never
+  gives the last free seat to a nibbler that would wait. That order is dealt into 2-4 lanes.
+- Hint: depth-first search over lane fronts (1500 sims), flashes the first lane of a way through.
+- The board resolves instantly; bites play back at 45 ms a ring. Sending again finishes them at once.
+
 ## Options
 
 Each game lists rows in `_options()` (`Rules.row`); picks are packed 3 bits per row into one int, 0 = default.
@@ -214,6 +256,7 @@ godot --headless --path . res://tools/harness.tscn -- feud
 godot --headless --path . res://tools/harness.tscn -- opts
 godot --headless --path . --resolution 720x1280 res://tools/harness.tscn -- edge
 godot --path . res://tools/harness.tscn -- play [game ids] [difficulty]
+godot --headless --path . res://tools/proto_check.tscn     # Sticker Sheet, Lunchbox, Nibble, Glow Hive generators
 ```
 
 ## Next
@@ -221,6 +264,6 @@ godot --path . res://tools/harness.tscn -- play [game ids] [difficulty]
 1. Playtest the difficulty curves on real people.
 2. Daily jar: one seeded level of each game per day, with a streak.
 3. Ghost-finger tutorial on level 1 of each game.
-4. More flavours: merge, word bites, nonogram stickers, gravity blocks.
+4. More flavours: merge, word bites, gravity blocks.
 5. Jam Roll: more maps (desk, garden), critters worth chasing.
 6. Shipping: web and Android exports, store icons, haptics tuning on real devices.

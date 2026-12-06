@@ -17,7 +17,7 @@ const LIST: Array[Dictionary] = [
 		"color": Color("6a4bd8"), "bg": Color("2b2350"), "scene": "res://games/crumble/crumble.tscn"},
 	{"id": "dig_out", "code": "DO", "gen": 1, "title": "Dig Out", "tag": "Let the bombs do the digging",
 		"color": Color("b0653a"), "bg": Color("2b2350"), "scene": "res://games/crumble/crumble.tscn"},
-	{"id": "sugar_loop", "code": "SU", "gen": 1, "title": "Sugar Loop", "tag": "Sort the jars, round and round",
+	{"id": "sugar_loop", "code": "SU", "gen": 2, "title": "Sugar Loop", "tag": "Sort the jars, round and round",
 		"color": Color("17a9b5"), "bg": Color("e6f7f8"), "scene": "res://games/sugar_loop/sugar_loop.tscn"},
 	{"id": "clack", "code": "CK", "gen": 1, "title": "Clack", "tag": "Flick marbles, fuse pairs",
 		"color": Color("e0574a"), "bg": Color("fbeee6"), "scene": "res://games/clack/clack.tscn"},
@@ -27,10 +27,18 @@ const LIST: Array[Dictionary] = [
 		"color": Color("c447d6"), "bg": Color("fbeefc"), "scene": "res://games/gummy_march/gummy_march.tscn"},
 	{"id": "jam_stand", "code": "JS", "gen": 1, "title": "Jam Stand", "tag": "Pick, cook, serve, by walking",
 		"color": Color("e8833a"), "bg": Color("fdf2e8"), "scene": "res://games/jam_stand/jam_stand.tscn"},
+	{"id": "sticker_sheet", "code": "SS", "gen": 1, "title": "Sticker Sheet", "tag": "Count the runs, peel the picture",
+		"color": Color("9a5ad8"), "bg": Color("f5effc"), "scene": "res://games/sticker_sheet/sticker_sheet.tscn"},
+	{"id": "lunchbox", "code": "LB", "gen": 1, "title": "Lunchbox", "tag": "Pack every snack, no gaps",
+		"color": Color("6aa33a"), "bg": Color("eff7e8"), "scene": "res://games/lunchbox/lunchbox.tscn"},
+	{"id": "nibble", "code": "NB", "gen": 1, "title": "Nibble", "tag": "Eat the picture from the outside in",
+		"color": Color("2c8fbf"), "bg": Color("e8f4fa"), "scene": "res://games/nibble/nibble.tscn"},
+	{"id": "glow_hive", "code": "GH", "gen": 1, "title": "Glow Hive", "tag": "Wake the fireflies, six ways round",
+		"color": Color("f2c230"), "bg": Color("1d1b3a"), "dark": true, "scene": "res://games/glow_jars/glow_jars.tscn"},
 ]
 
 const HOME: Array = [
-	["Puzzles", ["lilypad", "sugar_loop", "one_thread", "glow_jars", "sweet_line"]],
+	["Puzzles", ["lilypad", "sugar_loop", "one_thread", "glow_jars", "glow_hive", "sweet_line", "sticker_sheet", "lunchbox", "nibble"]],
 	["Tactics", ["fuse_feud"]],
 	["Arcade", ["gummy_march", "jam_stand", "clack", "hold_out", "dig_out", "jam_roll"]],
 ]

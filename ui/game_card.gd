@@ -100,6 +100,14 @@ func _art(r: Rect2) -> void:
 			_art_dig(c, u * 0.82)
 		"fuse_feud":
 			_art_feud(c, u * 0.82)
+		"sticker_sheet":
+			_art_sticker(c, u)
+		"lunchbox":
+			_art_lunch(c, u)
+		"nibble":
+			_art_nibble(c, u)
+		"glow_hive":
+			_art_hive(c, u)
 
 
 func _art_lily(c: Vector2, u: float) -> void:
@@ -322,3 +330,92 @@ func _art_glow(c: Vector2, u: float) -> void:
 		var lit := clampf(sin(_t * 1.1 + i * 1.4) * 1.4 + 0.6, 0.0, 1.0)
 		draw_line(Vector2(x, c.y + u * 0.4), Vector2(x, c.y + u * 0.2), Color("4a4690").lerp(Color("ffc94d"), lit), u * 0.06, true)
 		Art.firefly_jar(self, Vector2(x, c.y + u * 0.02), u * 0.165, lit, _t + i)
+
+
+func _art_sticker(c: Vector2, u: float) -> void:
+	# a little heart nonogram filling itself in, then peeling up as a sticker
+	var rows := ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"]
+	var g := u * 0.15
+	var o := c - Vector2(3.5, 3.0) * g + Vector2(0, u * 0.04)
+	var k := fposmod(_t * 0.35, 1.0)
+	var lift := clampf((k - 0.7) / 0.2, 0.0, 1.0)
+	Ui.rrect(self, Rect2(o - Vector2(g, g) * 0.3, Vector2(7.6, 6.6) * g), Color(1, 1, 1, 0.3), g * 0.4)
+	var n := 0
+	for y in 6:
+		for x in 7:
+			if rows[y][x] != "1":
+				continue
+			n += 1
+			if float(n) / 30.0 > k * 1.5:
+				continue
+			var p := o + Vector2(x, y) * g - Vector2(0, lift * u * 0.05 * (1.0 - y / 6.0))
+			draw_rect(Rect2(p + Vector2(1, 1), Vector2(g, g) - Vector2(2, 2)), Color.WHITE.lerp(Color("ff6b9a"), lift))
+
+
+func _art_lunch(c: Vector2, u: float) -> void:
+	var g := u * 0.17
+	var box := Rect2(c - Vector2(2.0, 1.5) * g - Vector2(g, g) * 0.25, Vector2(4.5, 3.5) * g)
+	Ui.rrect(self, Rect2(box.position + Vector2(0, 5), box.size), Color(0, 0, 0, 0.15), g * 0.4)
+	Ui.rrect(self, box, Color("f7f3e8"), g * 0.4)
+	var o := c - Vector2(2.0, 1.5) * g
+	var placed := [[Vector2(0, 0), Vector2(1, 0), Vector2(0, 1)], [Vector2(2, 0), Vector2(3, 0), Vector2(3, 1), Vector2(2, 1)],
+		[Vector2(1, 1), Vector2(0, 2), Vector2(1, 2)]]
+	var cols := [Color("ffd23f"), Color("5cc36b"), Color("ff8c2e"), Color("a66bff")]
+	for i in placed.size():
+		for q: Vector2 in placed[i]:
+			Ui.rrect(self, Rect2(o + q * g, Vector2(g, g)).grow(-2), cols[i], g * 0.2)
+	# the last piece slides in and turns
+	var k := fposmod(_t * 0.45, 1.0)
+	var e := clampf(k / 0.6, 0.0, 1.0)
+	e = 1.0 - pow(1.0 - e, 3.0)
+	var at := (o + Vector2(2, 2) * g).lerp(o + Vector2(2.6, 4.2) * g, 1.0 - e)
+	draw_set_transform(at + Vector2(g, g * 0.5), (1.0 - e) * PI * 0.5)
+	for q: Vector2 in [Vector2(0, 0), Vector2(1, 0)]:
+		Ui.rrect(self, Rect2(q * g - Vector2(g, g * 0.5), Vector2(g, g)).grow(-2), cols[3], g * 0.2)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _art_nibble(c: Vector2, u: float) -> void:
+	var n := 7
+	var g := u * 0.12
+	var o := c - Vector2(n, n) * g * 0.5 - Vector2(u * 0.22, u * 0.06)
+	var k := fposmod(_t * 0.3, 1.0)
+	var eaten := int(k * 1.6 * 4.0)
+	for y in n:
+		for x in n:
+			var ring := mini(mini(x, y), mini(n - 1 - x, n - 1 - y))
+			if ring < eaten:
+				continue
+			var col := Color("cfe9ff") if ring == 0 else (Color("ffd23f") if ring == 1 else (Color("ff6b6b") if ring == 2 else Color("4d9bff")))
+			draw_rect(Rect2(o + Vector2(x, y) * g, Vector2(g, g)).grow(-0.5), col)
+	var mc := c + Vector2(u * 0.42, u * 0.12)
+	_mini_muncher(mc, u * 0.12, Color("ff6b6b"))
+
+
+func _mini_muncher(p: Vector2, r: float, col: Color) -> void:
+	Art.circle(self, p + Vector2(-r * 0.6, -r * 0.7), r * 0.32, col.darkened(0.15))
+	Art.circle(self, p + Vector2(r * 0.6, -r * 0.7), r * 0.32, col.darkened(0.15))
+	Art.circle(self, p, r, col)
+	for sx: float in [-1.0, 1.0]:
+		Art.circle(self, p + Vector2(sx * r * 0.36, -r * 0.25), r * 0.2, Color.WHITE)
+		Art.circle(self, p + Vector2(sx * r * 0.36, -r * 0.21), r * 0.1, Pal.INK)
+	Art.ellipse(self, p + Vector2(0, r * 0.25), r * 0.2, r * (0.06 + 0.12 * absf(sin(_t * 12.0))), Pal.INK)
+
+
+func _art_hive(c: Vector2, u: float) -> void:
+	var r := u * 0.15
+	var hw := r * sqrt(3.0)
+	var cells := [Vector2(-1, 0), Vector2(0, 0), Vector2(1, 0), Vector2(-0.5, -1), Vector2(0.5, -1), Vector2(-0.5, 1), Vector2(0.5, 1)]
+	for i in cells.size():
+		var p: Vector2 = c + Vector2(cells[i].x * hw, cells[i].y * r * 1.5)
+		var lit := clampf(sin(_t * 1.3 - i * 0.6) * 1.5 + 0.5, 0.0, 1.0)
+		var pts := PackedVector2Array()
+		for k in 6:
+			pts.append(p + Vector2.UP.rotated(k * PI / 3.0) * (r - 2.0))
+		draw_colored_polygon(pts, Color("2a2750").lerp(Color("4a4690"), lit * 0.6))
+		if i == 1:
+			Art.circle(self, p, r * 0.45, Color("ff9f45"))
+			Art.circle(self, p, r * 0.32, Color("ffd25e"))
+		else:
+			draw_line(p, p.lerp(c, 0.5), Color("565090").lerp(Color("ffd25e"), lit), r * 0.22, true)
+			Art.circle(self, p, r * 0.22, Color("565090").lerp(Color("ffd25e"), lit))

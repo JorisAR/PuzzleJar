@@ -120,7 +120,13 @@ static func params(d: int) -> Dictionary:
 		"spare": Puzzle.pick([1, 1, 0, 0, 0, 0, 0, 0, 0, 0], d),
 		"hidden": Puzzle.pick([0.0, 0.0, 0.12, 0.2, 0.25, 0.32, 0.4, 0.45, 0.52, 0.6], d),
 		"jam": Puzzle.pick([0.0, 0.04, 0.1, 0.18, 0.28, 0.38, 0.48, 0.6, 0.72, 0.85], d),
+		"twins": Puzzle.pick([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.15, 0.25, 0.35, 0.5], d),
 	}
+
+
+## How many jars a deal has before spares.
+static func jar_count(p: Dictionary) -> int:
+	return int(p.colors) + roundi(int(p.colors) * float(p.twins))
 
 
 ## {state, cap, hidden: Array[PackedByteArray], jam}
@@ -129,17 +135,18 @@ static func make(d: int, rng: RandomNumberGenerator, host: GameScreen = null, ov
 	p.merge(over, true)
 	var best := {}
 	var best_err := INF
+	var n := jar_count(p) + int(p.spare)
+	var budget := 300 + 80 * n
+	var tries := 5 if n <= 10 else (3 if n <= 12 else 1) # big boards rarely jam as much as hard asks
 	for attempt in 30:
 		var s := _deal(p, rng)
-		var low := -1
-		for cap in range(4, 12):
-			var hit := await solve(s, cap, 500, host)
-			if not hit.is_empty():
-				low = cap
-				break
+		var low := await tightest(s, budget, host)
 		if low == -1:
 			continue
-		for cap in range(low, mini(13, low + 6)):
+		if p.has("belt"): # the player picked the room, so no need to measure casual jams
+			best = {"state": s, "cap": low + int(p.belt), "jam": -1.0, "low": low}
+			break
+		for cap in range(low, low + 6):
 			var jam := await _casual(s, cap, rng, host)
 			var err := absf(jam - float(p.jam))
 			if err < best_err:
@@ -147,10 +154,8 @@ static func make(d: int, rng: RandomNumberGenerator, host: GameScreen = null, ov
 				best = {"state": s, "cap": cap, "jam": jam, "low": low}
 			if jam < float(p.jam):
 				break # more belt only gets easier from here
-		if best_err < 0.07 or (attempt >= 4 and not best.is_empty()):
+		if best_err < 0.07 or (attempt >= tries and not best.is_empty()):
 			break
-	if p.has("belt"): # the player picked: this many more than the tightest solvable belt
-		best.cap = int(best.low) + int(p.belt)
 	var hidden: Array[PackedByteArray] = []
 	for t in (best.state as State).jars:
 		var w := PackedByteArray()
@@ -162,13 +167,46 @@ static func make(d: int, rng: RandomNumberGenerator, host: GameScreen = null, ov
 	return best
 
 
+## The smallest belt the solver can clear the deal with, or -1. Climbs until something
+## works, then tries smaller belts again with a much bigger budget, so "tightest" is as
+## tight as a hard search can find, not just a quick one. It is still not a proof.
+static func tightest(s: State, budget: int, host: GameScreen = null) -> int:
+	# roomy belts solve almost at once, so start roomy and walk down: only the last step fails
+	var low := -1
+	for cap: int in [14, 24]:
+		if not (await solve(s, cap, budget, host)).is_empty():
+			low = cap
+			break
+	if low == -1:
+		return -1
+	var more := false
+	while low > 3:
+		if not (await solve(s, low - 1, budget * (3 if more else 1), host)).is_empty():
+			low -= 1
+		elif not more:
+			more = true # one more look, much harder, before calling it
+		else:
+			break
+	return low
+
+
 static func _deal(p: Dictionary, rng: RandomNumberGenerator) -> State:
 	var s := State.new()
 	s.belt.resize(p.colors)
+	# which colours get a second jar
+	var order: Array[int] = []
+	for c in int(p.colors):
+		order.append(c)
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t := order[i]
+		order[i] = order[j]
+		order[j] = t
+	var twins := order.slice(0, jar_count(p) - int(p.colors))
 	while true:
 		var bag: Array[int] = []
 		for c in int(p.colors):
-			for k in FULL:
+			for k in FULL * (2 if twins.has(c) else 1):
 				bag.append(c)
 		for i in range(bag.size() - 1, 0, -1):
 			var j := rng.randi_range(0, i)
@@ -176,7 +214,7 @@ static func _deal(p: Dictionary, rng: RandomNumberGenerator) -> State:
 			bag[i] = bag[j]
 			bag[j] = t
 		s.jars.clear()
-		for j in int(p.colors):
+		for j in bag.size() / FULL:
 			s.jars.append(PackedInt32Array(bag.slice(j * FULL, (j + 1) * FULL)))
 		var fine := true
 		for j in s.jars.size():
@@ -194,7 +232,8 @@ static func _deal(p: Dictionary, rng: RandomNumberGenerator) -> State:
 static func _casual(s: State, cap: int, rng: RandomNumberGenerator, host: GameScreen) -> float:
 	var clock := Time.get_ticks_msec()
 	var jams := 0.0
-	for game in 24:
+	var games := 24 if s.jars.size() <= 10 else 12 # big boards: fewer, longer games
+	for game in games:
 		var x := s.copy()
 		var moves := 0
 		while not x.done():
@@ -204,7 +243,7 @@ static func _casual(s: State, cap: int, rng: RandomNumberGenerator, host: GameSc
 			if x.used >= cap:
 				jams += 1.0
 				break
-			if moves > 60:
+			if moves > 30 + 8 * x.jars.size():
 				jams += 0.5
 				break
 			var good: Array[int] = []
@@ -228,7 +267,7 @@ static func _casual(s: State, cap: int, rng: RandomNumberGenerator, host: GameSc
 			var from := good if not good.is_empty() else (any if not any.is_empty() else all)
 			var kids := x.tap(from[rng.randi_range(0, from.size() - 1)], cap)
 			x = kids[rng.randi_range(0, kids.size() - 1)].copy()
-	return jams / 24.0
+	return jams / games
 
 
 ## A whole solution as {state key: [jar to tap, colour to wait for or -1]}, or {} if none

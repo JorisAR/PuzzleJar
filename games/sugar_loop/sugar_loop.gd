@@ -64,6 +64,15 @@ var _hint_t := 0.0
 var _thinking := false
 
 const CORNER := 56.0
+const RING_MAX := 10             # more jars than this and the belt snakes, with a tunnel
+const SNAKE_ROW := 6             # most jars in one row of the snake
+const DS := 2.0                  # the belt's centreline is sampled this far apart
+const TUNNEL := 140.0            # length of the hidden run from the end back to the start
+
+var _pts := PackedVector2Array() # visible centreline
+var _vis := 1.0                  # visible length; the rest of _len is tunnel
+var _tunnel := false
+var _under := Rect2()
 
 
 class Stage:
@@ -114,14 +123,17 @@ func _options() -> Array[Dictionary]:
 		Rules.row("hidden", "Mystery candies", ["Auto", "None", "Some", "Lots", "All"], [null, 0.0, 0.25, 0.55, 1.0]),
 		Rules.row("colors", "Colours", ["Auto", "3", "4", "5", "6", "7", "8"], [null, 3, 4, 5, 6, 7, 8]),
 		Rules.row("spare", "Spare jars", ["Auto", "0", "1", "2"], [null, 0, 1, 2]),
-		Rules.row("belt", "Belt room", ["Tight", "Auto", "Roomy", "Huge"], [0, null, 3, 6], 1),
+		Rules.row("belt", "Belt room", ["Tight", "Auto", "Roomy", "Huge", "Snug"], [0, null, 3, 6, 1], 1),
 		Rules.row("speed", "Belt speed", ["Slow", "Normal", "Fast"], [0.6, 1.0, 1.5], 1),
+		Rules.row("twins", "Twin jars", ["Auto", "None", "Some", "Half", "All"], [null, 0.0, 0.25, 0.5, 1.0]),
 	]
 
 
 func _describe(d: int) -> String:
 	var p := tuned(LoopGen.params(d))
-	return "%d colours%s%s" % [p.colors, ["", ", a spare jar", ", two spare jars"][p.spare], "" if p.hidden == 0.0 else ", mystery candies"]
+	var n := LoopGen.jar_count(p)
+	var what := "%d colours" % p.colors if n == p.colors else "%d colours in %d jars" % [p.colors, n]
+	return "%s%s%s" % [what, ["", ", a spare jar", ", two spare jars"][p.spare], "" if p.hidden == 0.0 else ", mystery candies"]
 
 
 func _enter() -> void:
@@ -202,19 +214,12 @@ func _layout_play() -> void:
 	stage.size = play.size
 	if jars.is_empty():
 		return
-	var w := play.size.x
-	var h := play.size.y
-	var n1 := floori(jars.size() / 2.0)
-	var n2 := jars.size() - n1
-	var jw := minf(118.0, (w - 180.0) / maxi(n1, n2) - 14.0)
-	_cr = minf(jw * 0.37, ((h - 270.0) * 0.5 - 40.0) / (FULL * 2.0))
-	var jh := _cr * 2.0 * FULL + 40.0
-	var total := 58.0 + (BAND * 2.0 + 24.0 + jh) * 2.0 + 22.0
-	var top := 58.0 + clampf((h - total) * 0.4, 0.0, 70.0)
-	_box = Rect2(BAND + 4.0, top + BAND, w - BAND * 2.0 - 8.0, BAND * 2.0 + 24.0 + jh + 22.0)
-	var a := _box.size.x - 2.0 * CORNER
-	var b := _box.size.y - 2.0 * CORNER
-	_len = 2.0 * (a + b) + TAU * CORNER
+	if jars.size() <= RING_MAX:
+		_layout_ring()
+	else:
+		_layout_snake()
+	for j in jars:
+		j.mouth = _nearest_s(Vector2(j.rect.get_center().x, j.rect.position.y - 22.0 - BAND))
 	var n := ceili(_len / STEP / 3.0) * 3 # every third one wears an arrow
 	if slots.size() != n: # only a resize mid-round changes this
 		var old := slots.duplicate()
@@ -226,16 +231,127 @@ func _layout_play() -> void:
 					c.slot += 1
 				c.slot = c.slot % n
 				slots[c.slot] = c
+
+
+## Up to RING_MAX jars: one closed loop, jars hanging under its top and bottom runs.
+func _layout_ring() -> void:
+	var w := play.size.x
+	var h := play.size.y
+	var n1 := floori(jars.size() / 2.0)
+	var n2 := jars.size() - n1
+	var jw := minf(118.0, (w - 180.0) / maxi(n1, n2) - 14.0)
+	_cr = minf(jw * 0.37, ((h - 270.0) * 0.5 - 40.0) / (FULL * 2.0))
+	var jh := _cr * 2.0 * FULL + 40.0
+	var total := 58.0 + (BAND * 2.0 + 24.0 + jh) * 2.0 + 22.0
+	var top := 58.0 + clampf((h - total) * 0.4, 0.0, 70.0)
+	_box = Rect2(BAND + 4.0, top + BAND, w - BAND * 2.0 - 8.0, BAND * 2.0 + 24.0 + jh + 22.0)
+	_tunnel = false
+	var r := CORNER
+	var bx := _box
+	var poly := PackedVector2Array()
+	poly.append(bx.position + Vector2(r, 0))
+	_arc(poly, Vector2(bx.end.x - r, bx.position.y + r), r, -PI * 0.5, 0.0)
+	_arc(poly, bx.end - Vector2(r, r), r, 0.0, PI * 0.5)
+	_arc(poly, Vector2(bx.position.x + r, bx.end.y - r), r, PI * 0.5, PI)
+	_arc(poly, bx.position + Vector2(r, r), r, PI, PI * 1.5)
+	_set_path(poly, 0.0)
+	var a := bx.size.x - 2.0 * r
 	for i in jars.size():
 		var row2 := i >= n1
 		var k := i if not row2 else i - n1
 		var m := n2 if row2 else n1
 		var gap := minf(200.0, a / m)
 		var x := w * 0.5 + (k - (m - 1) * 0.5) * gap * (-1.0 if row2 else 1.0)
-		var y := _box.end.y if row2 else _box.position.y
+		var y := bx.end.y if row2 else bx.position.y
 		jars[i].rect = Rect2(x - jw * 0.5, y + BAND + 22.0, jw, jh)
-		var along := x - (_box.position.x + CORNER)
-		jars[i].mouth = along if not row2 else a + b + PI * CORNER + (a - along)
+
+
+## Bigger boards: the belt snakes along rows of jars, and a tunnel at its end brings
+## candy back to the start, so there's no empty return run eating the screen.
+func _layout_snake() -> void:
+	var w := play.size.x
+	var h := play.size.y
+	var rows := maxi(2, ceili(jars.size() / float(SNAKE_ROW)))
+	var per: Array[int] = []
+	for k in rows:
+		per.append(jars.size() / rows + (1 if k < jars.size() % rows else 0))
+	var m: int = per.max()
+	var xl := BAND + 4.0
+	var xr := w - BAND - 4.0
+	var span := xr - xl - 2.0 * CORNER - 16.0
+	var jw := minf(110.0, span / m - 12.0)
+	var y0 := 58.0 + BAND + 6.0
+	var gapv := BAND + 26.0
+	var room := (h - y0 - 12.0 - (rows - 1) * gapv) / rows - BAND - 22.0
+	_cr = minf(jw * 0.37, (room - 40.0) / (FULL * 2.0))
+	var jh := _cr * 2.0 * FULL + 40.0
+	var pitch := BAND + 22.0 + jh + gapv # lane to lane: half band, chute, jar, gap to the next lane
+	var used_h := (rows - 1) * pitch + BAND + 22.0 + jh
+	y0 += clampf((h - y0 - 12.0 - used_h) * 0.4, 0.0, 60.0)
+	_tunnel = true
+	var r := minf(CORNER, pitch * 0.5)
+	var poly := PackedVector2Array()
+	var idx := 0
+	for k in rows:
+		var y := y0 + k * pitch
+		var right := k % 2 == 0
+		var last := k == rows - 1
+		if k == 0:
+			poly.append(Vector2(xl, y))
+		if last:
+			poly.append(Vector2(xr if right else xl, y))
+		elif right:
+			_arc(poly, Vector2(xr - r, y + r), r, -PI * 0.5, 0.0)
+			_arc(poly, Vector2(xr - r, y + pitch - r), r, 0.0, PI * 0.5)
+		else:
+			_arc(poly, Vector2(xl + r, y + r), r, -PI * 0.5, -PI)
+			_arc(poly, Vector2(xl + r, y + pitch - r), r, PI, PI * 0.5)
+		# this row's jars, in the order the belt meets them
+		var left := xl + r + 8.0
+		var gap := (xr - r - 8.0 - left) / per[k]
+		for i in per[k]:
+			var q := i if right else per[k] - 1 - i
+			var x := left + (q + 0.5) * gap
+			jars[idx].rect = Rect2(x - jw * 0.5, y + BAND + 22.0, jw, jh)
+			idx += 1
+	_set_path(poly, TUNNEL)
+	_under = Rect2(xl, y0, xr - xl, (rows - 1) * pitch + BAND + 22.0 + jh + 10.0)
+
+
+## Quarter (or any) arc from angle a0 to a1, appended as points.
+func _arc(poly: PackedVector2Array, c: Vector2, r: float, a0: float, a1: float) -> void:
+	for i in 13:
+		poly.append(c + Vector2.from_angle(lerpf(a0, a1, i / 12.0)) * r)
+
+
+## Resample a polyline every DS. `tunnel` > 0 leaves the ends open and joined underground.
+func _set_path(poly: PackedVector2Array, tunnel: float) -> void:
+	if tunnel <= 0.0:
+		poly.append(poly[0])
+	_pts = PackedVector2Array([poly[0]])
+	var carry := 0.0
+	for i in range(1, poly.size()):
+		var a := poly[i - 1]
+		var b := poly[i]
+		var l := a.distance_to(b)
+		var t := DS - carry
+		while t <= l:
+			_pts.append(a.lerp(b, t / l))
+			t += DS
+		carry = l - (t - DS)
+	_vis = (_pts.size() - 1) * DS
+	_len = _vis + tunnel
+
+
+func _nearest_s(p: Vector2) -> float:
+	var best := 0
+	var bd := INF
+	for i in _pts.size():
+		var d := _pts[i].distance_squared_to(p)
+		if d < bd:
+			bd = d
+			best = i
+	return best * DS
 
 
 func _step() -> float:
@@ -243,33 +359,22 @@ func _step() -> float:
 
 
 func _path(s: float) -> Vector2:
-	var r := CORNER
-	var a := _box.size.x - 2.0 * r
-	var b := _box.size.y - 2.0 * r
-	var q := PI * 0.5 * r
 	s = fposmod(s, _len)
-	if s < a:
-		return _box.position + Vector2(r + s, 0)
-	s -= a
-	if s < q:
-		return Vector2(_box.end.x - r, _box.position.y + r) + Vector2.from_angle(-PI * 0.5 + s / r) * r
-	s -= q
-	if s < b:
-		return Vector2(_box.end.x, _box.position.y + r + s)
-	s -= b
-	if s < q:
-		return _box.end - Vector2(r, r) + Vector2.from_angle(s / r) * r
-	s -= q
-	if s < a:
-		return Vector2(_box.end.x - r - s, _box.end.y)
-	s -= a
-	if s < q:
-		return Vector2(_box.position.x + r, _box.end.y - r) + Vector2.from_angle(PI * 0.5 + s / r) * r
-	s -= q
-	if s < b:
-		return Vector2(_box.position.x, _box.end.y - r - s)
-	s -= b
-	return _box.position + Vector2(r, r) + Vector2.from_angle(PI + s / r) * r
+	if s >= _vis:
+		return _pts[-1].lerp(_pts[0], (s - _vis) / maxf(1.0, _len - _vis))
+	var f := s / DS
+	var i := mini(floori(f), _pts.size() - 1)
+	return _pts[i].lerp(_pts[mini(i + 1, _pts.size() - 1)], f - i)
+
+
+## 0 inside the tunnel, shrinking to it near either mouth, 1 elsewhere.
+func _shown(s: float) -> float:
+	if not _tunnel:
+		return 1.0
+	s = fposmod(s, _len)
+	if s >= _vis:
+		return 0.0
+	return clampf(minf(s, _vis - s) / 28.0, 0.0, 1.0)
 
 
 func _slot_s(i: int) -> float:
@@ -579,7 +684,9 @@ func _draw_stage(ci: Control) -> void:
 		_draw_jar(ci, jars[i], i == _hint_jar and _hint_t > 0.0)
 	for c in loose:
 		if c.mode == BELT:
-			Art.candy(ci, c.pos, 27.0 * c.s, c.color)
+			var k := _shown(_slot_s(c.slot))
+			if k > 0.05:
+				Art.candy(ci, c.pos, 27.0 * c.s * k, c.color)
 	for c in loose:
 		if c.mode == PENDING:
 			Art.candy(ci, c.pos - Vector2(0, 6.0), _cr * 0.96, c.color)
@@ -615,37 +722,66 @@ func _draw_gauge(ci: Control) -> void:
 func _draw_belt(ci: Control) -> void:
 	var panic := clampf((_fill - 0.75) / 0.25, 0.0, 1.0) * (0.5 + 0.5 * sin(_time * 7.0))
 	var rail := Color("6a6491").lerp(Pal.BAD, snappedf(panic * 0.7, 0.05))
-	var under := _box
-	under.position.y += 7.0
-	Ui.rrect(ci, _box, Color(1, 1, 1, 0.55), CORNER)
-	_ring(ci, under, BAND, Color("3d3963"))
-	_ring(ci, _box, BAND, rail)
-	_ring(ci, _box, BAND - 7.0, Color("4d4876"))
+	if not _tunnel:
+		Ui.rrect(ci, _box, Color(1, 1, 1, 0.55), CORNER)
+	else:
+		_draw_underground(ci)
+	var line := PackedVector2Array()
+	var low := PackedVector2Array()
+	for i in range(0, _pts.size(), 3):
+		line.append(_pts[i])
+		low.append(_pts[i] + Vector2(0, 7))
+	line.append(_pts[-1])
+	low.append(_pts[-1] + Vector2(0, 7))
+	ci.draw_polyline(low, Color("3d3963"), BAND * 2.0, true)
+	ci.draw_polyline(line, rail, BAND * 2.0, true)
+	ci.draw_polyline(line, Color("4d4876"), (BAND - 7.0) * 2.0, true)
 	for i in slots.size():
 		var s := _slot_s(i)
+		var k := _shown(s)
+		if k <= 0.05:
+			continue
 		var p := _path(s)
 		if i % 3 == 0:
 			var f := (_path(s + 4.0) - p).normalized()
 			var n := f.orthogonal()
-			ci.draw_polyline(PackedVector2Array([p - f * 5.0 + n * 9.0, p + f * 5.0, p - f * 5.0 - n * 9.0]), Color("7d77b0"), 5.0, true)
+			ci.draw_polyline(PackedVector2Array([p - f * 5.0 + n * 9.0, p + f * 5.0, p - f * 5.0 - n * 9.0]), Color("7d77b0", k), 5.0, true)
 		else:
-			Art.circle(ci, p, 4.0, Color("645e92"))
+			Art.circle(ci, p, 4.0 * k, Color("645e92"))
 	# chutes: where each jar meets the belt
 	for j in jars:
 		var m := Vector2(j.rect.get_center().x, j.rect.position.y - 22.0 - BAND)
 		var lip := Rect2(m.x - 25.0, m.y + BAND - 9.0, 50.0, 12.0)
 		Ui.rrect(ci, lip, Color("3d3963"), 6)
+	if _tunnel:
+		_mouth(ci, _pts[-1], (_pts[-1] - _pts[-6]).normalized(), true)
+		_mouth(ci, _pts[0], (_pts[5] - _pts[0]).normalized(), false)
 
 
-func _ring(ci: Control, r: Rect2, half: float, col: Color) -> void:
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(col, 0.0)
-	s.draw_center = false
-	s.border_color = col
-	s.set_border_width_all(int(half * 2.0))
-	s.set_corner_radius_all(int(CORNER + half))
-	s.corner_detail = 16
-	ci.draw_style_box(s, r.grow(half))
+## A faint dotted trail showing where the tunnel runs.
+func _draw_underground(ci: Control) -> void:
+	var a := _pts[-1]
+	var b := _pts[0]
+	var y := _under.end.y
+	var x := 6.0
+	var trail: Array[Vector2] = [a, Vector2(a.x, y), Vector2(x, y), Vector2(x, b.y), b]
+	if a.x < play.size.x * 0.5: # ends on the left: straight up the side
+		trail = [a, Vector2(x, a.y), Vector2(x, b.y), b]
+	var dot := Color("b9dfe2")
+	for i in range(1, trail.size()):
+		var p := trail[i - 1]
+		var q := trail[i]
+		var n := int(p.distance_to(q) / 18.0)
+		for k in n:
+			Art.circle(ci, p.lerp(q, (k + 0.5) / n), 3.0, dot)
+
+
+func _mouth(ci: Control, p: Vector2, f: Vector2, entry: bool) -> void:
+	ci.draw_set_transform(p, f.angle())
+	var hole := Rect2(-8.0 if entry else -26.0, -BAND - 10.0, 34.0, BAND * 2.0 + 20.0)
+	Ui.rrect(ci, hole.grow(5.0), accent.darkened(0.25), 16)
+	Ui.rrect(ci, hole, Color("221f3d"), 13)
+	ci.draw_set_transform(Vector2.ZERO)
 
 
 func _jar_xf(j: Jar) -> Transform2D:

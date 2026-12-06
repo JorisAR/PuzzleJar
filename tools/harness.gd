@@ -10,6 +10,7 @@ extends Control
 ##   godot --path . res://tools/harness.tscn -- clack           how a so-so bot does at Clack per difficulty (fast)
 ##   godot --headless --path . res://tools/harness.tscn -- gummy     Gummy March levels, then a bot plays them (fast)
 ##   godot --path . res://tools/harness.tscn -- cards           screenshot of the Arcade cards on home
+##   godot --headless --path . res://tools/harness.tscn -- loopbig   big Sugar Loop boards: twins, snake + tunnel, Snug belts
 ##   godot --headless --path . res://tools/harness.tscn -- stand     Jam Stand levels and their bot, then the scene with the bot
 ##   godot --headless --path . res://tools/harness.tscn -- feud      whole Fuse Feud battles, brain against brain
 ##   godot --path . res://tools/harness.tscn -- feudui         options sheet and Fuse Feud by touch, with screenshots
@@ -56,6 +57,8 @@ func _ready() -> void:
 		await wait(0.8)
 		await shot("cards_arcade")
 		finished = true
+	elif mode == "loopbig":
+		await _loop_big(args.slice(1))
 	elif mode == "stand":
 		await _stand(args.slice(1))
 	elif mode == "bomb":
@@ -385,7 +388,7 @@ func _sugar_sane(g: Variant) -> void:
 		if c.mode != 4:
 			n[c.color] = n.get(c.color, 0) + 1
 			total += 1
-	check(total == g.colors * 4 and n.values().all(func(v: int) -> bool: return v == 4), "sugar candies lost: %s" % n)
+	check(n.values().all(func(v: int) -> bool: return v % 4 == 0) and total <= g.jars.size() * 4, "sugar candies lost: %s" % n)
 	check(g.used() <= g.cap, "sugar belt over cap")
 
 
@@ -516,6 +519,61 @@ func _gummy(args: PackedStringArray) -> void:
 				res.append("overrun L%d" % g.boss_layer)
 			await wait(0.8)
 		print("  d%d bot: %s  (worst step %.1f ms)" % [d, res, worst / 1000.0])
+	finished = true
+
+
+func _loop_big(args: PackedStringArray) -> void:
+	app = load("res://main.tscn").instantiate()
+	add_child(app)
+	app.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	await wait(0.5)
+	app.open_game("sugar_loop", Vector2(300, 300))
+	await wait(1.6)
+	var g: Variant = app.current
+	var list: Array[Dictionary] = g._options()
+	var at := {}
+	for i in list.size():
+		at[list[i].key] = i
+	# [colours choice, twins choice, belt choice, name]
+	var setups: Array = [[3, 4, 1, "5 colours all twinned (ring)"], [6, 3, 4, "8 colours half twinned, Snug"],
+		[6, 4, 4, "8 colours all twinned, Snug"], [6, 4, 0, "8 colours all twinned, Tight"], [4, 2, 1, "6 colours some twins, Auto"]]
+	for st: Array in setups:
+		var o := 0
+		o = Rules.put(list, o, at.colors, st[0])
+		o = Rules.put(list, o, at.twins, st[1])
+		o = Rules.put(list, o, at.belt, st[2])
+		for sd in 2:
+			for c in g.get_children():
+				if c is Sheet:
+					c.queue_free()
+			g.over = false
+			var t := Time.get_ticks_msec()
+			g.load_puzzle(77 + sd, 6, o)
+			await get_tree().process_frame
+			while g._generating:
+				await get_tree().process_frame
+			var ms := Time.get_ticks_msec() - t
+			_sugar_sane(g)
+			check(g.slots.size() > g.cap, "belt shorter than its cap")
+			var mouths: Array = []
+			for j: Variant in g.jars:
+				check(j.rect.position.x >= 0.0 and j.rect.end.x <= g.play.size.x and j.rect.end.y <= g.play.size.y + 1.0, "jar off screen")
+				mouths.append(roundi(j.mouth))
+			for i in range(1, mouths.size()):
+				check(mouths[i] > mouths[i - 1], "jars not in belt order")
+			print("  %s seed %d: %d jars, belt %d, cap %d, %d slots, tunnel %s, %d ms" % [st[3], sd, g.jars.size(), g._len, g.cap, g.slots.size(), g._tunnel, ms])
+			if sd == 0:
+				await wait(1.0)
+				await shot("loop_big_%d" % setups.find(st))
+	if args.size() > 0:
+		# play the 8-colour Snug board through on hints
+		var o2 := Rules.put(list, Rules.put(list, Rules.put(list, 0, at.colors, 6), at.twins, 3), at.belt, 4)
+		g.over = false
+		g.load_puzzle(77, 6, o2)
+		await get_tree().process_frame
+		while g._generating:
+			await get_tree().process_frame
+		await _sugar(g)
 	finished = true
 
 
@@ -1553,6 +1611,8 @@ func _opts() -> void:
 					while g._generating:
 						await get_tree().process_frame
 					slow = maxi(slow, Time.get_ticks_msec() - t)
+					if Time.get_ticks_msec() - t > 2500:
+						print("    slow: %s=%s d%d %d ms" % [list[i].key, list[i].names[c], d, Time.get_ticks_msec() - t])
 					check(not (g._describe(d) as String).is_empty(), "%s describes" % info.id)
 					check(g.opts == o and g.diff == d, "%s opts kept" % info.id)
 					tried += 1
