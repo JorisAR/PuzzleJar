@@ -8,7 +8,8 @@ build/*
 !build/.gdignore
 !build/web/
 
-# Android signing / artifacts
+# Android signing / artifacts (keys/ holds the release keystore + password: back it up, never commit)
+keys/
 *.keystore
 *.jks
 *.apk
