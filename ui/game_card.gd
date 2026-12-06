@@ -1,0 +1,324 @@
+class_name GameCard
+extends BaseButton
+## Home-screen tile with a small looping illustration of its game.
+
+var info := {}
+var wide := false
+var pick := false              # today's pick
+var banner := false            # header of the start sheet: just a picture
+var _t := randf() * 10.0
+var _p := 0.0
+var _tw: Tween
+var _seen := 0.0
+
+
+func _ready() -> void:
+	focus_mode = FOCUS_NONE
+	mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	clip_contents = false
+	mouse_filter = MOUSE_FILTER_IGNORE if banner else MOUSE_FILTER_PASS # PASS lets a drag scroll the page
+	if banner:
+		return
+	button_down.connect(func() -> void: _go(1.0, 0.08))
+	button_up.connect(func() -> void: _go(0.0, 0.4))
+	mouse_entered.connect(func() -> void: _go(-0.4, 0.2))
+	mouse_exited.connect(func() -> void: _go(0.0, 0.25))
+
+
+func _go(to: float, dur: float) -> void:
+	if _tw:
+		_tw.kill()
+	_tw = create_tween()
+	_tw.tween_method(func(v: float) -> void:
+		_p = v
+		pivot_offset = size * 0.5
+		scale = Vector2.ONE * (1.0 - 0.045 * v), _p, to, Fx.d(dur)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _process(dt: float) -> void:
+	_t += dt * (0.4 if Save.calm else 1.0)
+	queue_redraw()
+
+
+func _draw() -> void:
+	var col: Color = info.color
+	var dark: bool = info.get("dark", false)
+	Ui.rrect(self, Rect2(0, 8, size.x, size.y), col.darkened(0.2) if not dark else Color("0f0e24"), 34)
+	Ui.rrect(self, Rect2(Vector2.ZERO, size), col if not dark else Pal.NIGHT, 34)
+	var art: Rect2
+	if wide:
+		art = Rect2(size.x - size.y * 1.25, 0, size.y * 1.15, size.y)
+	else:
+		art = Rect2(0, 6, size.x, size.y - 78)
+	_art(art)
+	var x := 30.0 if wide else 24.0
+	var title_fs := 44 if wide else 30
+	var y := size.y * 0.5 + (8 if pick else -14) if wide else size.y - 46.0
+	if pick:
+		var pill := Rect2(x, y - 84, 152, 36)
+		Ui.rrect(self, pill, Color(1, 1, 1, 0.24), 18)
+		Ui.text_centered(self, Ui.BOLD, "Today's pick", pill.get_center(), 20, Color.WHITE)
+	draw_string(Ui.BOLD, Vector2(x, y), info.title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_fs, Color.WHITE)
+	draw_string(Ui.REG, Vector2(x, y + 32), info.tag if wide else _status(), HORIZONTAL_ALIGNMENT_LEFT, -1, 23, Color(1, 1, 1, 0.92))
+	if wide:
+		draw_string(Ui.BOLD, Vector2(x, y + 70), _status(), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
+
+
+func _status() -> String:
+	var n := Save.solved_count(info.id)
+	var s := Puzzle.name_of(Save.diff_of(info.id)) + ("" if n == 0 else "  ·  %d solved" % n)
+	if wide and int(Save.best.get(info.id, 0)) > 0:
+		s += "  ·  best %d" % Save.best[info.id]
+	return s
+
+
+func _art(r: Rect2) -> void:
+	var c := r.get_center()
+	var u := minf(r.size.x * 0.62, r.size.y * 1.12)
+	match info.id:
+		"lilypad":
+			_art_lily(c, u)
+		"sweet_line":
+			_art_belt(c, u)
+		"jam_roll":
+			_art_jam(c, u)
+		"one_thread":
+			_art_thread(c, u)
+		"glow_jars":
+			_art_glow(c, u)
+		"sugar_loop":
+			_art_loop(c, u)
+		"clack":
+			_art_clack(c, u)
+		"gummy_march":
+			_art_gummy(c, u)
+		"jam_stand":
+			_art_stand(c, u)
+		"hold_out":
+			_art_hold(c, u * 0.82)
+		"dig_out":
+			_art_dig(c, u * 0.82)
+		"fuse_feud":
+			_art_feud(c, u * 0.82)
+
+
+func _art_lily(c: Vector2, u: float) -> void:
+	for i in 3:
+		var x := c.x + (i - 1) * u * 0.5
+		var pad := Vector2(x, c.y + u * 0.2)
+		Art.ellipse(self, pad, u * 0.22, u * 0.085, Color("2a9c6b"))
+		Art.ellipse(self, pad - Vector2(0, u * 0.012), u * 0.2, u * 0.07, Color("7be0b0"))
+	# one frog hopping between pads
+	var cyc := fposmod(_t * 0.7, 4.0)
+	var seq: Array[int] = [0, 1, 2, 1, 0]
+	var i0 := int(cyc)
+	var k := clampf((cyc - i0 - 0.4) / 0.6, 0.0, 1.0)
+	k = k * k * (3.0 - 2.0 * k)
+	var fx := lerpf(seq[i0], seq[i0 + 1], k) - 1.0
+	var up := sin(k * PI)
+	var sq := 1.0 + up * 0.12
+	var base := Transform2D(0.0, Vector2(1.0 / sq, sq), 0.0, Vector2(c.x + fx * u * 0.5, c.y + u * 0.07 - up * u * 0.22))
+	Art.frog(self, Vector2.ZERO, u * 0.16, fposmod(_t, 3.1) < 0.14, false, base)
+
+
+func _art_belt(c: Vector2, u: float) -> void:
+	var w := u * 1.5
+	var y := c.y + u * 0.16
+	Ui.rrect(self, Rect2(c.x - w * 0.5, y, w, u * 0.17), Color("c9483b"), u * 0.085)
+	for i in 6:
+		var x := c.x - w * 0.44 + i * w * 0.176
+		Art.circle(self, Vector2(x, y + u * 0.085), u * 0.04, Color("ff9d91"))
+	for i in 4:
+		var k := fposmod(_t * 0.16 + i * 0.25, 1.0)
+		var x2 := c.x - w * 0.42 + k * w * 0.84
+		var s := minf(1.0, minf(k, 1.0 - k) * 9.0)
+		var hop := absf(sin(_t * 4.0 + i)) * u * 0.03
+		Art.candy(self, Vector2(x2, y - u * 0.13 - hop), u * 0.13 * s, [1, 2, 3, 4][i])
+
+
+func _art_jam(c: Vector2, u: float) -> void:
+	var sway := sin(_t * 0.9) * u * 0.28
+	var p := c + Vector2(sway, u * 0.06)
+	var rot := sway / (u * 0.25)
+	var r := u * 0.26
+	Art.ellipse(self, p + Vector2(0, r * 1.06), r * 0.85, r * 0.16, Color(0, 0, 0, 0.14))
+	var bits := [Pal.CANDY[2], Color("ffe9c9"), Pal.CANDY[3], Pal.CANDY[1], Color("ffd9a0"), Color.WHITE, Pal.CANDY[5]]
+	for i in bits.size():
+		var a := rot + i * TAU / bits.size()
+		Art.circle(self, p + Vector2.from_angle(a) * r * 1.02, r * (0.2 + 0.09 * (i % 3)), bits[i])
+	Art.circle(self, p, r, Color("8f1f50"))
+	Art.circle(self, p - Vector2(0, r * 0.04), r * 0.94, Color("a82a63"))
+	for i in 6:
+		Art.circle(self, p + Vector2.from_angle(rot + i * 1.05 + 0.4) * r * (0.35 + 0.28 * (i % 2)), r * 0.08, Color("f6b7d0"))
+	Art.circle(self, p + Vector2(-r * 0.35, -r * 0.42), r * 0.17, Color(1, 1, 1, 0.65))
+
+
+func _art_thread(c: Vector2, u: float) -> void:
+	var g := u * 0.22
+	var pts: Array[Vector2] = []
+	for q: Vector2 in [Vector2(-2, 1), Vector2(-2, -1), Vector2(-1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), Vector2(0, -1), Vector2(2, -1), Vector2(2, 1)]:
+		pts.append(c + q * g)
+	for y in 3:
+		for x in 5:
+			Art.circle(self, c + Vector2(x - 2, y - 1) * g, g * 0.16, Color(1, 1, 1, 0.25))
+	var total := 0.0
+	for i in pts.size() - 1:
+		total += pts[i].distance_to(pts[i + 1])
+	var k := fposmod(_t * 0.22, 1.5)
+	var left := total * minf(k, 1.0)
+	var head := pts[0]
+	for i in pts.size() - 1:
+		var seg := pts[i].distance_to(pts[i + 1])
+		var e := pts[i].lerp(pts[i + 1], clampf(left / seg, 0.0, 1.0))
+		draw_line(pts[i], e, Color.WHITE, g * 0.36, true)
+		Art.circle(self, pts[i], g * 0.18, Color.WHITE)
+		head = e
+		left -= seg
+		if left <= 0.0:
+			break
+	Art.circle(self, head, g * 0.3, Color("ffd45e"))
+	Art.circle(self, pts[0], g * 0.3, Color("ffd45e"))
+
+
+func _blob(p: Vector2, r: float) -> void:
+	Art.circle(self, p, r * 1.12, Color("5a3413"))
+	Art.circle(self, p, r, Color("ffd84d"))
+	for sx: float in [-1.0, 1.0]:
+		Art.circle(self, p + Vector2(sx * r * 0.36, -r * 0.12), r * 0.27, Color.WHITE)
+		Art.circle(self, p + Vector2(sx * r * 0.36, -r * 0.2), r * 0.14, Color("3a2412"))
+
+
+func _art_hold(c: Vector2, u: float) -> void:
+	for i in 3:
+		var k := fposmod(_t * 0.4 + i * 0.37, 1.0)
+		var x := c.x + (i - 1) * u * 0.42
+		var y := lerpf(c.y - u * 0.5, c.y + u * 0.16, k)
+		if k < 0.86:
+			Art.circle(self, Vector2(x, y), u * 0.075, Color("2a1f57"))
+			Art.circle(self, Vector2(x - u * 0.025, y - u * 0.03), u * 0.018, Color(1, 1, 1, 0.8))
+		else:
+			var e := (k - 0.86) / 0.14
+			Art.circle(self, Vector2(x, c.y + u * 0.16), u * 0.2 * e, Color(1.0, 0.85, 0.5, 1.0 - e))
+	Ui.rrect(self, Rect2(c.x - u * 0.62, c.y + u * 0.24, u * 0.5, u * 0.15), Color("ffb37c"), u * 0.05)
+	Ui.rrect(self, Rect2(c.x + u * 0.02, c.y + u * 0.2, u * 0.62, u * 0.19), Color("f0935f"), u * 0.05)
+	_blob(Vector2(c.x + u * 0.3, c.y + u * 0.1 - absf(sin(_t * 2.6)) * u * 0.12), u * 0.1)
+
+
+func _art_dig(c: Vector2, u: float) -> void:
+	Ui.rrect(self, Rect2(c.x - u * 0.66, c.y - u * 0.1, u * 1.32, u * 0.56), Color("7d4424"), u * 0.1)
+	var cut := Color("4a2716")
+	Art.circle(self, Vector2(c.x - u * 0.2, c.y - u * 0.08), u * 0.17, cut)
+	Art.circle(self, Vector2(c.x - u * 0.08, c.y + u * 0.12), u * 0.16, cut)
+	Art.circle(self, Vector2(c.x + u * 0.34, c.y + u * 0.22), u * 0.13, cut)
+	_blob(Vector2(c.x - u * 0.1, c.y + u * 0.13), u * 0.09)
+	Art.circle(self, Vector2(c.x + u * 0.34, c.y + u * 0.22), u * (0.1 + 0.015 * sin(_t * 3.0)), Color(1.0, 0.85, 0.45, 0.4))
+	Ui.rrect(self, Rect2(c.x + u * 0.29, c.y + u * 0.19, u * 0.1, u * 0.1), Color.WHITE, u * 0.03)
+	Ui.rrect(self, Rect2(c.x + u * 0.3, c.y + u * 0.155, u * 0.08, u * 0.03), Color("6a4bd8"), u * 0.01)
+	var k := fposmod(_t * 0.5, 1.0)
+	Art.circle(self, Vector2(c.x - u * 0.2, lerpf(c.y - u * 0.55, c.y - u * 0.12, k)), u * 0.07, Color("2a1f57"))
+
+
+func _art_feud(c: Vector2, u: float) -> void:
+	Ui.rrect(self, Rect2(c.x - u * 0.72, c.y + u * 0.16, u * 0.5, u * 0.3), Color("a3481a"), u * 0.09)
+	Ui.rrect(self, Rect2(c.x + u * 0.24, c.y - u * 0.02, u * 0.5, u * 0.48), Color("a3481a"), u * 0.09)
+	Ui.rrect(self, Rect2(c.x - u * 0.72, c.y + u * 0.14, u * 0.5, u * 0.08), Color("ffc08a"), u * 0.04)
+	Ui.rrect(self, Rect2(c.x + u * 0.24, c.y - u * 0.04, u * 0.5, u * 0.08), Color("ffc08a"), u * 0.04)
+	var a := Vector2(c.x - u * 0.47, c.y + u * 0.02)
+	var b := Vector2(c.x + u * 0.49, c.y - u * 0.16)
+	var k := fposmod(_t * 0.36, 1.0)
+	for i in 9:
+		var q := (i + 1) / 10.0
+		Art.circle(self, a.lerp(b, q) - Vector2(0, sin(q * PI) * u * 0.42), u * 0.018, Color(1, 1, 1, 0.55))
+	_blob(a, u * 0.12)
+	var hit := clampf((k - 0.7) / 0.3, 0.0, 1.0)
+	var bot := b + Vector2(0, -sin(hit * PI) * u * 0.07)
+	draw_line(bot - Vector2(0, u * 0.1), bot - Vector2(0, u * 0.2), Color("2f3658"), u * 0.025, true)
+	Art.circle(self, bot - Vector2(0, u * 0.21), u * 0.032, Color("ff5d73"))
+	Ui.rrect(self, Rect2(bot.x - u * 0.13, bot.y - u * 0.12, u * 0.26, u * 0.23), Color("2f3658"), u * 0.07)
+	Ui.rrect(self, Rect2(bot.x - u * 0.11, bot.y - u * 0.1, u * 0.22, u * 0.18), Color("9db0e4"), u * 0.055)
+	Ui.rrect(self, Rect2(bot.x - u * 0.085, bot.y - u * 0.055, u * 0.17, u * 0.08), Color("232842"), u * 0.04)
+	for sx: float in [-1.0, 1.0]:
+		Art.circle(self, bot + Vector2(sx * u * 0.04, -u * 0.015), u * 0.021, Color("7ff0ff"))
+	if k < 0.7:
+		var q2 := k / 0.7
+		var at := a.lerp(b, q2) - Vector2(0, sin(q2 * PI) * u * 0.42)
+		Art.circle(self, at, u * 0.06, Color("2a1f57"))
+		Art.circle(self, at - Vector2(u * 0.02, u * 0.022), u * 0.016, Color(1, 1, 1, 0.8))
+	else:
+		draw_arc(b, u * 0.28 * hit, 0, TAU, 36, Color(1.0, 0.9, 0.6, 1.0 - hit), u * 0.05 * (1.0 - hit) + 0.5, true)
+
+
+func _art_loop(c: Vector2, u: float) -> void:
+	for i in 3:
+		var x := c.x + (i - 1) * u * 0.36
+		var j := Rect2(x - u * 0.12, c.y - u * 0.14, u * 0.24, u * 0.5)
+		Ui.rrect(self, j, Color(1, 1, 1, 0.3), u * 0.08)
+		for k in i + 1:
+			Art.candy(self, Vector2(x, j.end.y - u * 0.1 - k * u * 0.155), u * 0.08, [1, 2, 5][i])
+	var w := u * 1.3
+	Ui.rrect(self, Rect2(c.x - w * 0.5, c.y - u * 0.34, w, u * 0.12), Color("0d7f89"), u * 0.06)
+	for i in 3:
+		var k2 := fposmod(_t * 0.2 + i / 3.0, 1.0)
+		var s := minf(1.0, minf(k2, 1.0 - k2) * 9.0)
+		Art.candy(self, Vector2(lerpf(c.x - w * 0.45, c.x + w * 0.45, k2), c.y - u * 0.32), u * 0.075 * s, [5, 1, 2][i])
+
+
+func _art_stand(c: Vector2, u: float) -> void:
+	# a jam pot popping out jars, and a shopkeeper carrying a wobbly stack
+	var body := Rect2(c.x - u * 0.5, c.y - u * 0.05, u * 0.5, u * 0.3)
+	Ui.rrect(self, Rect2(body.position + Vector2(0, u * 0.04), body.size), Color("c4434f"), u * 0.07)
+	Ui.rrect(self, body, Color("ff6b6b"), u * 0.07)
+	Art.ellipse(self, body.get_center() + Vector2(0, u * 0.03), u * 0.16, u * 0.06, Color("c4434f"))
+	var k := fposmod(_t * 0.7, 1.0)
+	var jar := body.get_center() + Vector2(0, -u * (0.16 + 0.14 * sin(minf(1.0, k * 2.0) * PI)))
+	JamStand.item(self, jar, u * 0.1, 7, _t)
+	var p := Vector2(c.x + u * 0.3, c.y + u * 0.2 - absf(sin(_t * 6.0)) * u * 0.02)
+	Art.circle(self, p, u * 0.13, Color.WHITE)
+	Art.circle(self, p + Vector2(-u * 0.04, -u * 0.025), u * 0.022, Pal.INK)
+	Art.circle(self, p + Vector2(u * 0.04, -u * 0.025), u * 0.022, Pal.INK)
+	for i in 3:
+		JamStand.item(self, p + Vector2(sin(_t * 3.0) * i * 2.0, -u * (0.24 + i * 0.12)), u * 0.075, [0, 3, 7][i], _t)
+
+
+func _art_gummy(c: Vector2, u: float) -> void:
+	# a gate, a lemon taking jelly beans, and a little squad underneath
+	var k := fposmod(_t * 0.8, 1.0)
+	var gate := Rect2(c.x - u * 0.5, c.y - u * 0.06, u * 0.44, u * 0.15)
+	Ui.rrect(self, gate, Color(Pal.CANDY[2], 0.9), u * 0.06)
+	Ui.rrect(self, gate.grow(-u * 0.02), Color(Pal.CANDY[2].lightened(0.55), 0.85), u * 0.05)
+	MarchArt.fruit(self, gate.get_center(), u * 0.045, 2, 0.0, _t)
+	var lemon := Vector2(c.x + u * 0.18, c.y - u * 0.3 + sin(_t * 3.0) * u * 0.01)
+	MarchArt.fruit(self, lemon, u * 0.12, 2, 0.5 if k > 0.75 else 0.0, _t)
+	var sq := Vector2(c.x + u * 0.18, c.y + u * 0.32)
+	for i in 3:
+		var bean_y := lerpf(sq.y - u * 0.1, lemon.y + u * 0.1, fposmod(k + i / 3.0, 1.0))
+		MarchArt.bean(self, Vector2(sq.x + (i - 1) * u * 0.02, bean_y), Pal.CANDY[2])
+	for p: Vector2 in [Vector2(-0.09, -0.02), Vector2(0.09, -0.02), Vector2(0, 0.03)]:
+		MarchArt.bear(self, sq + p * u, u * 0.05, Pal.CANDY[2], _t * 9.0 + p.x * 40.0)
+
+
+func _art_clack(c: Vector2, u: float) -> void:
+	var k := fposmod(_t * 0.45, 1.0)
+	var hit := Vector2(c.x + u * 0.16, c.y - u * 0.08)
+	Art.marble(self, Vector2(c.x - u * 0.36, c.y - u * 0.17), u * 0.1, Pal.CANDY[3], 0.4)
+	Art.marble(self, Vector2(c.x + u * 0.48, c.y + u * 0.12), u * 0.13, Pal.CANDY[4], 1.0)
+	if k < 0.55:
+		var e := 1.0 - pow(1.0 - k / 0.55, 2.0)
+		var from := Vector2(c.x - u * 0.2, c.y + u * 0.36)
+		var p := from.lerp(hit + Vector2(-u * 0.1, u * 0.14), e)
+		for i in range(1, 4):
+			Art.circle(self, p.lerp(from, i * 0.16), u * (0.05 - i * 0.011), Color(1, 1, 1, 0.35))
+		Art.marble(self, hit, u * 0.1, Pal.CANDY[2], 0.0)
+		Art.marble(self, p, u * 0.1, Pal.CANDY[2], _t * 3.0)
+	else:
+		var e2 := (k - 0.55) / 0.45
+		draw_arc(hit, u * (0.14 + 0.2 * e2), 0, TAU, 40, Color(1, 1, 1, 1.0 - e2), u * 0.035 * (1.0 - e2) + 0.5, true)
+		Art.marble(self, hit, u * (0.14 + 0.05 * sin(minf(1.0, e2 * 2.5) * PI)), Pal.CANDY[1], 0.0)
+
+
+func _art_glow(c: Vector2, u: float) -> void:
+	for i in 3:
+		var x := c.x + (i - 1) * u * 0.4
+		var lit := clampf(sin(_t * 1.1 + i * 1.4) * 1.4 + 0.6, 0.0, 1.0)
+		draw_line(Vector2(x, c.y + u * 0.4), Vector2(x, c.y + u * 0.2), Color("4a4690").lerp(Color("ffc94d"), lit), u * 0.06, true)
+		Art.firefly_jar(self, Vector2(x, c.y + u * 0.02), u * 0.165, lit, _t + i)

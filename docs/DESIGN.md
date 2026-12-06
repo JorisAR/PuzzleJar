@@ -1,0 +1,226 @@
+# PuzzleJar: design notes (first draft)
+
+**One line:** a jar of bite-sized puzzles. Solve one, earn a marble, drop it in the jar.
+
+Godot 4.7, portrait phones first, web second. Compatibility renderer everywhere.
+
+## Pillars
+
+1. **Thirty seconds to fun.** Tap a game, set the slider (or Continue), play. No menus between levels.
+2. **One rule per game.** It fits on one line under the title.
+3. **Everything answers your finger.** Every tap gets motion and sound straight away; animation rarely blocks input.
+4. **Never unfair.** Boards are generated, and checked, before you see them.
+
+## The loop
+
+Home -> pick a game -> solve -> a marble drops into the jar -> Next puzzle.
+36 marbles fill a jar; full jars are counted and shelved. The jar is a small physics toy:
+tap it to shake it, tilt the phone to slosh it.
+
+## Games
+
+| Game | Rule | Twist | What the generator guarantees |
+|---|---|---|---|
+| **Lilypad** | One frog per row, column and pond; frogs never touch | Drag to paint marks; clashing frogs look sad | Exactly one solution (ponds are repaired until unique) |
+| **Sweet Line** | Pop candy out of mixed jars; the belt carries it to matching boxes | The belt *is* the spare space, and it is small | Solvable; belt sized by simulated play |
+| **Jam Roll** | Roll over anything smaller than you; reach the target size in time | One thumb, fixed camera, picnic blanket | Enough small stuff at every size to pass the target (time is not proven) |
+| **One Thread** | One line through every square, beads in order | Walls at some difficulties | At least one solution (built from a real full-board path) |
+| **Glow Jars** | Turn tiles until every firefly jar is lit | Light visibly flows outward | Solvable, no loops (built from a spanning tree) |
+
+Themes, names and art are our own; only genre-level mechanics are shared with other games.
+
+### Sugar Loop
+
+- Every jar hangs off one looping belt. Tapping a jar pops its top run onto the belt.
+- A belt candy drops into the first jar it passes that is empty or has its own colour on top. Four of a
+  colour seals the jar. Belt full with nowhere to go = jammed.
+- So belt direction and jar order matter, and when a jar empties, whoever comes round first gets in.
+- Generator: smallest belt a solver can manage, widened until a simulated casual player jams about as often
+  as the difficulty asks. The solver models the settled game, and jar order is belt order.
+
+### Clack
+
+Untimed arcade. Fling marbles up a tray; equal numbers fuse into the next; make the goal marble. A run of
+shots that fuse nothing drops a stone. A marble left below the line costs a heart. Poppers burst, rainbows
+fuse with anything, fusions crack nearby stones. Seed fixes the layout and the marble queue.
+
+### Gummy March (`games/gummy_march`)
+
+Arcade runner with real choices. Drag to steer a squad of gummy bears up a track; they fire jelly beans.
+
+- **Flavour:** the squad is one flavour (strawberry, blueberry, lemon, lime, grape = `Pal.CANDY` 0-4).
+  Shots only properly pop fruit of that flavour; wrong-flavour shots chip (40% at Gentle, 12% at Fiendish).
+- **Gate pairs span the track**, so you always walk through one. Flavour gates change what you are;
+  number gates (+n, −n, ×n) change headcount. Shots that hit a number gate pump it (+1 each, getting
+  dearer); flavour gates let shots through. Fire rate grows with √bears, so flavour beats headcount.
+- Fruit within range of the squad walks at it; anything that reaches the line eats bears (1/3/7 by size).
+- **Boss:** a big fruit with flavour layers parks, then creeps down while flavour-gate pairs keep coming.
+  Be the right flavour for each layer before it reaches you.
+- **Generator** (`march_gen.gd`): lays out gate pairs, waves (some switch flavour halfway) and the boss,
+  then runs a coarse model over every route at once (routes merge on bears + flavour): a damage budget
+  per wave for its time in range, a greedy boss fight. Toughness is binary-searched until the share of
+  winning routes matches the difficulty (80% at Gentle down to 2% at Fiendish); at least one route always
+  wins in the model. Aim isn't proven: the model assumes 50-80% of fire lands, and pumping gates is bonus.
+- Option: Pace (applied after tuning, so Relaxed really is easier). Continue starts the level over.
+- `harness -- gummy [difficulty]`: model stats, then a simple bot plays the real scene.
+
+### Jam Stand (`games/jam_stand`)
+
+Walk-only shop runner, about two minutes a shift. Rules in `stand_sim.gd` (no drawing), scene in `jam_stand.gd`.
+
+- **Walk over things:** bushes / trees / vines / cane give raw items; a machine's left pad takes the
+  ingredients it needs, its right pad gives what it made; the counter strip serves anyone in the queue;
+  the bin takes the top item. Bushes, bin, blueprints and helper bells need you to stop on them briefly,
+  so brushing past never costs anything.
+- **Recipes:** Juicer (grape → juice), Lemonade stand (lemon + sugar), Jam pot (strawberry + sugar),
+  Oven (jam + blueberry → tart), Freezer (lemonade + grape → sorbet). 1 machine at Gentle, 5 at Fiendish.
+- **Building:** each machine is offered on two spots; stand on the coin of the one you want (the other
+  vanishes, refunding anything poured in). Costs rise per build.
+- **Helpers:** stand on a machine's bell to hire one. It keeps that machine's inputs topped up, fetching
+  from bushes or other machines' trays, at 60% of your speed. Rising cost.
+- **Weather:** changes every ~30 s with a forecast in the HUD. Rain: bushes regrow twice as fast, everyone
+  walks 15% slower. Heatwave (Easy+ upward): customers lose patience 40% faster and order more drinks.
+- **Stack:** up to 10 (Gentle) to 6 (Fiendish) items on your back. Option "Stack order: Top only" makes
+  pads use only the top item (last in, first out): a harder way to play, applied after tuning.
+- **Win / lose:** serve the target before closing; lose at too many walkouts or at closing time.
+- **Generator:** lays out the field (counter at the bottom, machine spots, bushes mostly far away, ponds and
+  hedges that never cut anything off), the weather and the customer schedule. A **handicapped bot** then
+  plays the real rules to closing: 75% speed, a wobbly heading, ~1 s to react after every stop (+0.5 s when
+  the target is off screen) and the same dwell rules. If it lets too many customers walk out, customers get
+  calmer and sparser and it plays again. The target is 55% (Gentle) to 90% (Fiendish) of what it served.
+  Not proven: anything about a specific human; the bot's route is greedy, not optimal.
+- Map is always full width; taller maps scroll vertically, with edge arrows for off-screen finished goods
+  people ordered, and for the counter when you carry something wanted.
+- `harness -- stand [difficulty]`: generator stats, then the bot plays the real scene. `-- stand 8 dbg`
+  logs every decision the bot makes.
+
+### Sweet Line in detail
+
+- Tapping a jar pops its **top run** of one colour onto free belt slots.
+- The belt loops past the open boxes. A matching candy hops in by itself.
+- Three candies close a box; the next one drops in. Upcoming boxes are previewed.
+- Belt full and nothing on it wanted = jammed: undo one step or retry.
+- The belt speeds up when there is nothing useful to tap.
+- Dials: colours, jars, open boxes, belt size, wrapped mystery candies (from difficulty 6).
+
+### Hold Out and Dig Out (`games/crumble`)
+
+Arcade bomb survival on destructible terrain. One engine, two rule sets.
+
+- **Hold Out:** survive a timed storm on a tower, islands, hill or bridge above lava.
+- **Dig Out:** you can't dig, bombs can. Lure them down past metal shelves to the buried jar.
+- **Blob:** drag back and release to fling (time slows while aiming, limited), one extra fling in the
+  air, clings to walls, kicks bombs by hitting them. "Thumb controls" in the puzzle sheet swaps to
+  drag-to-run / flick-to-jump.
+- **Bombs:** Pop, Dart (contact), Drill, Cluster, Bouncer, Gum (adds terrain). Terrain always blocks blasts.
+- **Set pieces:** the sky laser sweeps the whole screen and the nuke hits whatever it can see. Neither can
+  be outrun; a SAFE / HIDE tag says whether you're covered.
+- **Terrain:** 4 px signed-distance bitmap, drawn crisp by a shader, read directly by physics. Coarse blocks
+  flood-fill for pieces that came loose; those fall as rigid bodies and weld back when they rest.
+- Seeds fix the world and the storm (types, times, positions). Aimed bombs still follow the player.
+
+### Fuse Feud (`games/feud`)
+
+Turn-based blobs versus robots on Hold Out's terrain. Last team standing wins; no clock by default.
+
+- A turn is up to 3 hops plus one item. Hops and throws are both drag-back-and-let-go, starting on your blob
+  (or anywhere, with "Aim from anywhere"). Before moving you may tap another of your blobs to use it instead.
+- Items: Pop and Dart (endless), Drill, Cluster, Bouncer, Gum, Sky laser, Nuke, Zip (teleport), Snack (heal).
+  Laser, nuke and Zip are tap-a-spot then confirm. Crates drop every other round; barrels explode.
+- Maps: Hills, Islands, Cavern, Forts in three sizes, built by `feud_map.gd`. Lava rises after round 10.
+- Camera follows the action until you drag, pinch, or use the minimap; the target button toggles close / whole map.
+- Bots (`feud_ai.gd`) solve throws for each foe, play them through `sim_shot` (the aim guide's own prediction)
+  and score harm done minus harm taken. Difficulty sets hand shake, places considered, items, health and numbers.
+- Continue restores the battle from the last moment it was calm on your turn (terrain is zstd'd, 30-70 KB).
+
+## Options
+
+Each game lists rows in `_options()` (`Rules.row`); picks are packed 3 bits per row into one int, 0 = default.
+They're part of a puzzle's identity: saves, history and codes carry them (`SU5-K3F9QX-2A`), and best scores only
+compete under the same options. Rows and choices are append-only. `rules()` gives the changed ones, `tuned(params)`
+lays them over a difficulty's parameters.
+
+## Seeds, difficulty, history
+
+- A puzzle is (game, difficulty 1-10, seed, options). Code: `LP7-K3F9QX`. See `core/puzzle.gd` for the rules
+  generators must follow; bump a game's `gen` in `core/games.gd` whenever its output changes.
+- Every puzzle opened is recorded (cap 2000 per game, unsolved oldest dropped first) and can be replayed
+  from Past puzzles or by code. Continue restores the moves too (`_state` / `_resume`), except in the
+  bomb games and Jam Roll, which start the same level over.
+- Hints are locked every round: the first asks, the rest don't, and the total shows on the win sheet.
+- Sticks stay where you first touch; "Sticks follow thumb" in Settings brings back the trailing kind.
+- A puzzle earns its marble once. Replays keep the best time.
+- Difficulty is measured, not just sized: Lilypad rates the deductions needed, Sweet Line tunes the belt
+  until a simulated casual player jams 0-88% of the time, Jam Roll scales target and slack, One Thread
+  and Glow Jars scale size (and walls).
+
+## Android
+
+`export_presets.cfg` preset "Android": arm64 APK, debug-signed, no Gradle. Package id
+`com.puzzlejar.app` is a placeholder; settle it before publishing. Play Store needs a Gradle AAB and a
+release keystore.
+
+```
+godot --headless --path . --export-debug "Android" build/android/PuzzleJar.apk
+```
+
+## Look
+
+- Flat, soft, rounded. Cool off-white background, deep indigo ink, one accent per game.
+- Rubik Bold/Regular (SIL OFL). Nothing else.
+- All art is drawn in code (`_draw`, baked primitive meshes) and all sound is synthesised, so
+  everything stays sharp, tiny and easy to re-tint.
+- Every candy colour also has its own glyph.
+
+## Motion (`core/fx.gd`)
+
+| Verb | Use | Feel |
+|---|---|---|
+| `pop_in` | things appearing | back-ease, 0.38 s, lightly staggered |
+| `punch` | success, contact | elastic squash |
+| `shake` | refused input | four quick swings |
+| `hop` | win waves | quick up, bounce down |
+| `slide_in` | titles, buttons | back-ease |
+| `damp()` | things that chase (thread head, camera) | exponential |
+
+Most motion is 200-400 ms and only touches transform or alpha. "Less motion" in settings shortens
+everything and trims confetti.
+
+## Layout
+
+Base 720x1280, `canvas_items` + `expand`. Content sits in a centred column (max 680 wide). Wide
+windows get a two-pane home. Notches and home bars go through `Ui.insets()`.
+
+## Code map
+
+```
+main.gd            screen stack + circle-wipe transition
+core/  pal games puzzle rules save sfx fx stick colours, registry, seeds + codes, options, storage, audio, motion
+ui/    ui icons art juicy_button sheet confetti jar_view game_card game_screen step_slider history_list
+       history_sheet start_sheet options_sheet choice_row home
+games/<id>/        one scene + one script per game; generators / props beside them
+tools/harness      dev-only: generator checks, scripted playthroughs, screenshots
+```
+
+**Adding a game:** make a scene extending `GameScreen`, implement `_setup`, `_start`,
+`_layout_play`, `_describe` (it must work off-tree), optionally `_options` and `_state`/`_resume`, call `win()` / `lose()`, append one entry to `core/games.gd` (LIST and HOME) and a card drawing in
+`ui/game_card.gd`.
+
+**Testing** (`godot` = the 4.7 binary):
+
+```
+godot --headless --path . res://tools/harness.tscn -- gen
+godot --headless --path . res://tools/harness.tscn -- feud
+godot --headless --path . res://tools/harness.tscn -- opts
+godot --headless --path . --resolution 720x1280 res://tools/harness.tscn -- edge
+godot --path . res://tools/harness.tscn -- play [game ids] [difficulty]
+```
+
+## Next
+
+1. Playtest the difficulty curves on real people.
+2. Daily jar: one seeded level of each game per day, with a streak.
+3. Ghost-finger tutorial on level 1 of each game.
+4. More flavours: merge, word bites, nonogram stickers, gravity blocks.
+5. Jam Roll: more maps (desk, garden), critters worth chasing.
+6. Shipping: web and Android exports, store icons, haptics tuning on real devices.

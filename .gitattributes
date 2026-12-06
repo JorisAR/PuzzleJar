@@ -1,0 +1,8 @@
+# Normalize EOL for all text files
+* text=auto eol=lf
+
+# Binary build outputs
+*.wasm binary
+*.pck binary
+*.png binary
+*.ttf binary

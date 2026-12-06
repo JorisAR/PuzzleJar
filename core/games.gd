@@ -1,0 +1,55 @@
+class_name Games
+## Registry. To add a game: make a scene whose root extends GameScreen, list it here.
+## Only ever append: saved marbles are indices into LIST. Home order is HOME below.
+
+const LIST: Array[Dictionary] = [
+	{"id": "lilypad", "code": "LP", "gen": 1, "title": "Lilypad", "tag": "Give every frog some space",
+		"color": Color("3dbd86"), "bg": Color("eaf7f0"), "scene": "res://games/lilypad/lilypad.tscn"},
+	{"id": "sweet_line", "code": "SL", "gen": 1, "title": "Sweet Line", "tag": "Unmix the jars, feed the belt",
+		"color": Color("ff7466"), "bg": Color("fff0ec"), "scene": "res://games/sweet_line/sweet_line.tscn"},
+	{"id": "jam_roll", "code": "JR", "gen": 1, "title": "Jam Roll", "tag": "Roll up the whole picnic",
+		"color": Color("d8487f"), "bg": Color("fdeef4"), "scene": "res://games/jam_roll/jam_roll.tscn"},
+	{"id": "one_thread", "code": "OT", "gen": 1, "title": "One Thread", "tag": "One line through everything",
+		"color": Color("4a8ff5"), "bg": Color("ecf3ff"), "scene": "res://games/one_thread/one_thread.tscn"},
+	{"id": "glow_jars", "code": "GJ", "gen": 1, "title": "Glow Jars", "tag": "Wake up the fireflies",
+		"color": Color("f5a623"), "bg": Color("1d1b3a"), "dark": true, "scene": "res://games/glow_jars/glow_jars.tscn"},
+	{"id": "hold_out", "code": "HO", "gen": 1, "title": "Hold Out", "tag": "Survive the bomb storm",
+		"color": Color("6a4bd8"), "bg": Color("2b2350"), "scene": "res://games/crumble/crumble.tscn"},
+	{"id": "dig_out", "code": "DO", "gen": 1, "title": "Dig Out", "tag": "Let the bombs do the digging",
+		"color": Color("b0653a"), "bg": Color("2b2350"), "scene": "res://games/crumble/crumble.tscn"},
+	{"id": "sugar_loop", "code": "SU", "gen": 1, "title": "Sugar Loop", "tag": "Sort the jars, round and round",
+		"color": Color("17a9b5"), "bg": Color("e6f7f8"), "scene": "res://games/sugar_loop/sugar_loop.tscn"},
+	{"id": "clack", "code": "CK", "gen": 1, "title": "Clack", "tag": "Flick marbles, fuse pairs",
+		"color": Color("e0574a"), "bg": Color("fbeee6"), "scene": "res://games/clack/clack.tscn"},
+	{"id": "fuse_feud", "code": "FF", "gen": 1, "title": "Fuse Feud", "tag": "Blobs versus bots, turn by turn",
+		"color": Color("e8702a"), "bg": Color("2b2350"), "scene": "res://games/feud/feud.tscn"},
+	{"id": "gummy_march", "code": "GM", "gen": 1, "title": "Gummy March", "tag": "Right flavour, right gate",
+		"color": Color("c447d6"), "bg": Color("fbeefc"), "scene": "res://games/gummy_march/gummy_march.tscn"},
+	{"id": "jam_stand", "code": "JS", "gen": 1, "title": "Jam Stand", "tag": "Pick, cook, serve, by walking",
+		"color": Color("e8833a"), "bg": Color("fdf2e8"), "scene": "res://games/jam_stand/jam_stand.tscn"},
+]
+
+const HOME: Array = [
+	["Puzzles", ["lilypad", "sugar_loop", "one_thread", "glow_jars", "sweet_line"]],
+	["Tactics", ["fuse_feud"]],
+	["Arcade", ["gummy_march", "jam_stand", "clack", "hold_out", "dig_out", "jam_roll"]],
+]
+
+
+static func by_id(id: String) -> Dictionary:
+	for g in LIST:
+		if g.id == id:
+			return g
+	return {}
+
+
+static func index_of(id: String) -> int:
+	for i in LIST.size():
+		if LIST[i].id == id:
+			return i
+	return -1
+
+
+## Rotates once a day so the home screen feels fresh.
+static func todays_pick() -> int:
+	return int(Time.get_unix_time_from_system() / 86400.0) % LIST.size()

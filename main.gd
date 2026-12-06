@@ -1,0 +1,126 @@
+extends Control
+## Screen stack with one transition: a circle that grows from wherever you tapped.
+
+var current: Control
+var busy := false
+var _bg: ColorRect
+var _host: Control
+var _wipe: Wipe
+
+
+class Wipe:
+	extends Control
+	var at := Vector2.ZERO
+	var color := Color.WHITE
+	var r := 0.0:
+		set(v):
+			r = v
+			queue_redraw()
+
+	func _draw() -> void:
+		if r > 0.5:
+			draw_circle(at, r, color, true, -1.0, true)
+
+
+func _ready() -> void:
+	_bg = ColorRect.new()
+	_bg.color = Pal.BG
+	_bg.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_bg)
+	_bg.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_host = Control.new()
+	add_child(_host)
+	_host.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_wipe = Wipe.new()
+	_wipe.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_wipe)
+	_wipe.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_show(_make_home(), Pal.BG)
+
+
+func _make_home() -> Control:
+	var h := HomeScreen.new()
+	h.picked.connect(_play)
+	return h
+
+
+func _show(s: Control, bg: Color) -> void:
+	if current:
+		current.queue_free()
+	current = s
+	s.set_anchors_preset(PRESET_TOP_LEFT)
+	s.size = size # so _ready can lay out and start its entrance straight away
+	_host.add_child(s)
+	s.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_bg.color = bg
+
+
+func _play(id: String, seed_value: int, d: int, o: int, from: Vector2) -> void:
+	open_game(id, from, [seed_value, d, o])
+
+
+## `what` is [seed, diff, opts]; leave it out for "carry on, or something fresh".
+func open_game(id: String, from: Vector2, what: Array = []) -> void:
+	if busy:
+		return
+	var info := Games.by_id(id)
+	var scene: PackedScene = load(info.scene)
+	var g: GameScreen = scene.instantiate()
+	g.info = info
+	if what.is_empty():
+		what = Save.unfinished(id)
+	if what.is_empty():
+		what = [Puzzle.new_seed(), Save.diff_of(id), Save.opts_of(id)]
+	g.seed_value = what[0]
+	g.diff = what[1]
+	g.opts = what[2]
+	g.closed.connect(go_home)
+	_transition(g, info.color, info.bg, from)
+
+
+func go_home() -> void:
+	if not busy:
+		_transition(_make_home(), Pal.BRAND, Pal.BG, Vector2(70, 70))
+
+
+func _transition(to: Control, color: Color, bg: Color, from: Vector2) -> void:
+	busy = true
+	Sfx.play("whoosh")
+	_wipe.mouse_filter = MOUSE_FILTER_STOP
+	_wipe.at = from
+	_wipe.color = color
+	_wipe.modulate.a = 1.0
+	var far := 0.0
+	for c: Vector2 in [Vector2.ZERO, Vector2(size.x, 0), Vector2(0, size.y), size]:
+		far = maxf(far, from.distance_to(c))
+	var t := create_tween()
+	t.tween_property(_wipe, "r", far + 4.0, Fx.d(0.34)).from(0.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	await t.finished
+	_show(to, bg)
+	await get_tree().process_frame
+	_wipe.mouse_filter = MOUSE_FILTER_IGNORE
+	var t2 := create_tween()
+	t2.tween_property(_wipe, "modulate:a", 0.0, Fx.d(0.28))
+	await t2.finished
+	_wipe.r = 0.0
+	busy = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_back()
+
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if e.is_action_pressed("ui_cancel"):
+		_back()
+
+
+func _back() -> void:
+	var s: Sheet = current.open_sheet()
+	if s and s.dismissable:
+		s.close()
+	elif current is GameScreen:
+		go_home()
+	elif OS.has_feature("mobile"):
+		get_tree().quit()

@@ -1,0 +1,26 @@
+# Godot
+.godot/
+*.tmp
+export_credentials.cfg
+
+# Builds: only the web export is committed (served by GitHub Pages)
+build/*
+!build/.gdignore
+!build/web/
+
+# Android signing / artifacts
+*.keystore
+*.jks
+*.apk
+*.aab
+*.idsig
+
+# Local screenshots from the test harness
+shots/
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.claude/
