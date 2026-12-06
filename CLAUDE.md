@@ -15,7 +15,8 @@ Before committing work that should ship:
 
 1. Run `tools\release.ps1`. It bumps the Android version code, exports the Web build to `build/web`
    and a release-signed APK to `build/android/PuzzleJar.apk`. Add `-VersionName 0.2.0` to change the
-   visible version.
+   visible version. Don't pipe its output into `Select-Object -First N`: that stops the script
+   early (after the version bump, before the exports).
 2. Commit `build/web` and `export_presets.cfg` together with the change. No AI co-author or
    "Generated with" lines in commit messages.
 
