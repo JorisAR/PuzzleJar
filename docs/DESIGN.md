@@ -30,6 +30,11 @@ tap it to shake it, tilt the phone to slosh it.
 | **Sticker Sheet** | Nonogram: clues count filled runs | Solving peels off a coloured sticker | Exactly one answer, reachable by line logic alone (cells given away where it sticks) |
 | **Lunchbox** | Pack every snack into the box, no gaps | Drag to move, tap to turn; spare snacks and sauce cups later | Solvable with turns only (the box is cut into the pieces) |
 | **Nibble** | Send nibblers to eat the picture from the outside in | Few seats; a nibbler sits until it's eaten its fill | Sending lane fronts in the generator's order always clears it |
+| **Fade Words** | Find hidden words in straight lines | Only lengths are shown; letters no word needs fade. From Medium, letters fall and order matters | Every letter is in a word; falling boards clear in the generator's order |
+| **Tumblers** | Spin columns until every row is a word | First wheel pinned | Exactly one set of turns makes common words |
+| **Rungs** | Change one letter per rung, top word to bottom | Typed on an on-screen keyboard | Ladder is a shortest one; rungs given until only one ladder of common words fits |
+| **Word Thread** | One line through every square spells the words | One Thread's path, with word lengths as the clue | Built from a real full-board path |
+| **Packing List** | Fit every word into a criss-cross grid, no clues | Tap a word, then its spot | Exactly one way to fit them (letters written in where needed) |
 
 Themes, names and art are our own; only genre-level mechanics are shared with other games.
 
@@ -175,6 +180,27 @@ Turn-based blobs versus robots on Hold Out's terrain. Last team standing wins; n
 - Hint: depth-first search over lane fronts (1500 sims), flashes the first lane of a way through.
 - The board resolves instantly; bites play back at 45 ms a ring. Sending again finishes them at once.
 
+### Word games (`games/words`)
+
+- Word lists (`core/words.gd`, built by `tools/build_words.py`): `answers.txt` is ~5,900 common words
+  (3-8 letters; google-10000-english minus swears and touchy words, kept only if ENABLE knows them),
+  which generators build from. `accept.txt` is ENABLE (public domain), 3-8 letters, ~80k words: anything
+  in it counts when the player makes it. Rebuilding either list changes puzzles, so bump `gen`.
+- Wins are checked by rule, not against the stored answer: any rows / ladder / thread / filling made of
+  real words counts. The generators only promise uniqueness among common words.
+- **Fade Words:** still boards lay a few crossing words, then cover each uncovered square with a line
+  through it (patterns matched against the list). Falling boards are grown backwards from an empty box:
+  the shortest column must be filled next, and a column left 1-2 short needs room for an across word.
+  Short searches (250 nodes) with many restarts; the search is heavy-tailed. "Stuck!" shows when no word
+  is straight; the hint does a small search for a word that still lets the board clear.
+- **Tumblers:** the count runs over every set of turns with prefix pruning; deals that already show a
+  word in some row are thrown away.
+- **Rungs:** one-letter-change graph per length over the common list (bucketed by wildcard). Ends come from
+  the most common part of the list; `_ways` counts shortest ladders through the given rungs.
+- **Word Thread:** spell check (Auto: on to Hard) refuses a step when no word of that length starts so.
+- **Packing List:** grown with crossword spacing (words touch only where they cross) in a 6-9 square box,
+  then trimmed. Solver picks the slot with the fewest words that fit.
+
 ## Options
 
 Each game lists rows in `_options()` (`Rules.row`); picks are packed 3 bits per row into one int, 0 = default.
@@ -257,6 +283,8 @@ godot --headless --path . res://tools/harness.tscn -- opts
 godot --headless --path . --resolution 720x1280 res://tools/harness.tscn -- edge
 godot --path . res://tools/harness.tscn -- play [game ids] [difficulty]
 godot --headless --path . res://tools/proto_check.tscn     # Sticker Sheet, Lunchbox, Nibble, Glow Hive generators
+godot --headless --path . res://tools/word_check.tscn [-- seeds]   # word game generators + scene playthroughs
+godot --path . --resolution 720x1280 res://tools/word_check.tscn -- shots <dir>   # word game screenshots
 ```
 
 ## Next

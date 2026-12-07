@@ -35,10 +35,21 @@ const LIST: Array[Dictionary] = [
 		"color": Color("2c8fbf"), "bg": Color("e8f4fa"), "scene": "res://games/nibble/nibble.tscn"},
 	{"id": "glow_hive", "code": "GH", "gen": 1, "title": "Glow Hive", "tag": "Wake the fireflies, six ways round",
 		"color": Color("f2c230"), "bg": Color("1d1b3a"), "dark": true, "scene": "res://games/glow_jars/glow_jars.tscn"},
+	{"id": "fade_words", "code": "FW", "gen": 1, "title": "Fade Words", "tag": "Find the words, watch the rest fade",
+		"color": Color("e8913a"), "bg": Color("fdf3e7"), "scene": "res://games/words/fade_words.tscn"},
+	{"id": "tumblers", "code": "TB", "gen": 1, "title": "Tumblers", "tag": "Spin the wheels into words",
+		"color": Color("2a9d8f"), "bg": Color("e7f6f4"), "scene": "res://games/words/tumblers.tscn"},
+	{"id": "rungs", "code": "RG", "gen": 1, "title": "Rungs", "tag": "One letter at a time, top to bottom",
+		"color": Color("6c5ce7"), "bg": Color("efedfd"), "scene": "res://games/words/rungs.tscn"},
+	{"id": "word_thread", "code": "WT", "gen": 1, "title": "Word Thread", "tag": "One line that spells it all",
+		"color": Color("e05a8a"), "bg": Color("fdeef3"), "scene": "res://games/words/word_thread.tscn"},
+	{"id": "packing_list", "code": "PL", "gen": 1, "title": "Packing List", "tag": "Every word has its spot",
+		"color": Color("b07d3a"), "bg": Color("f8f1e6"), "scene": "res://games/words/packing_list.tscn"},
 ]
 
 const HOME: Array = [
 	["Puzzles", ["lilypad", "sugar_loop", "one_thread", "glow_jars", "glow_hive", "sweet_line", "sticker_sheet", "lunchbox", "nibble"]],
+	["Words", ["fade_words", "tumblers", "rungs", "word_thread", "packing_list"]],
 	["Tactics", ["fuse_feud"]],
 	["Arcade", ["gummy_march", "jam_stand", "clack", "hold_out", "dig_out", "jam_roll"]],
 ]

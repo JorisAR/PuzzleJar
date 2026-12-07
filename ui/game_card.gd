@@ -108,6 +108,16 @@ func _art(r: Rect2) -> void:
 			_art_nibble(c, u)
 		"glow_hive":
 			_art_hive(c, u)
+		"fade_words":
+			_art_fade(c, u)
+		"tumblers":
+			_art_tumble(c, u)
+		"rungs":
+			_art_rungs(c, u)
+		"word_thread":
+			_art_wthread(c, u)
+		"packing_list":
+			_art_pack(c, u)
 
 
 func _art_lily(c: Vector2, u: float) -> void:
@@ -419,3 +429,100 @@ func _art_hive(c: Vector2, u: float) -> void:
 		else:
 			draw_line(p, p.lerp(c, 0.5), Color("565090").lerp(Color("ffd25e"), lit), r * 0.22, true)
 			Art.circle(self, p, r * 0.22, Color("565090").lerp(Color("ffd25e"), lit))
+
+
+func _mini_tile(p: Vector2, g: float, ch: String, face: Color, ink: Color) -> void:
+	var r := Rect2(p - Vector2(g, g) * 0.5, Vector2(g, g)).grow(-g * 0.06)
+	Ui.rrect(self, Rect2(r.position + Vector2(0, g * 0.07), r.size), face.darkened(0.25), g * 0.2)
+	Ui.rrect(self, r, face, g * 0.2)
+	Ui.text_centered(self, Ui.BOLD, ch, r.get_center(), int(g * 0.55), ink)
+
+
+func _art_fade(c: Vector2, u: float) -> void:
+	# a line sweeps across CAT, then those letters fade away
+	var rows := ["CAT", "ORE", "WAX"]
+	var g := u * 0.24
+	var k := fposmod(_t * 0.4, 1.0)
+	var sweep := clampf(k / 0.35, 0.0, 1.0)
+	var fade := clampf((k - 0.45) / 0.25, 0.0, 1.0)
+	var o := c - Vector2(g, g) + Vector2(0, u * 0.03)
+	if sweep > 0.0 and fade < 1.0:
+		var a := o
+		var b := o + Vector2(g * 2.0 * sweep, 0)
+		draw_line(a, b, Color(1, 1, 1, 0.45 * (1.0 - fade)), g * 0.9, true)
+		Art.circle(self, a, g * 0.45, Color(1, 1, 1, 0.45 * (1.0 - fade)))
+		Art.circle(self, b, g * 0.45, Color(1, 1, 1, 0.45 * (1.0 - fade)))
+	for y in 3:
+		for x in 3:
+			var al := 1.0 - (fade if y == 0 else 0.0)
+			if al <= 0.02:
+				continue
+			_mini_tile(o + Vector2(x, y) * g, g * (1.0 + (1.0 - al) * 0.3), rows[y][x], Color(Color("fff6e0"), al), Color(Color("5a3d1e"), al))
+
+
+func _art_tumble(c: Vector2, u: float) -> void:
+	var g := u * 0.22
+	var cols := ["CDB", "AOU", "TGN"]
+	var o := c - Vector2(g, g)
+	Ui.rrect(self, Rect2(o - Vector2(g * 0.75, g * 0.8), Vector2(g * 4.5, g * 3.6)), Color(0, 0, 0, 0.15), g * 0.4)
+	for x in 3:
+		var spin := 0.0 if x == 0 else fposmod(_t * (0.5 + x * 0.2), 3.0)
+		for i in 3:
+			for wrap: int in [-1, 0]:
+				var y := fposmod(i + spin, 3.0) + wrap * 3
+				var a := clampf(1.0 - maxf(-0.5 - y, y - 2.5) * 2.6, 0.0, 1.0)
+				if a > 0.02:
+					_mini_tile(o + Vector2(x * g * 1.05, y * g), g, cols[x][i], Color(Color("f4fbfb"), a), Color(Color("1f3f42"), a))
+
+
+func _art_rungs(c: Vector2, u: float) -> void:
+	var words := ["COLD", "CORD", "WORD", "WARD", "WARM"]
+	var g := u * 0.15
+	var shown := int(fposmod(_t * 0.9, 7.0))
+	var x0 := c.x - g * 2.0
+	for x: float in [x0 - g * 0.6, x0 + g * 4.6]:
+		draw_line(Vector2(x, c.y - g * 3.0), Vector2(x, c.y + g * 2.6), Color(1, 1, 1, 0.6), g * 0.2, true)
+	for i in words.size():
+		var y := c.y - g * 2.3 + i * g * 1.15
+		draw_line(Vector2(x0 - g * 0.6, y), Vector2(x0 + g * 4.6, y), Color(1, 1, 1, 0.3), g * 0.15, true)
+		if i > 0 and i < 4 and i > shown:
+			continue
+		for k in 4:
+			var ch: String = words[i][k]
+			var diff: bool = i > 0 and words[i - 1][k] != ch
+			_mini_tile(Vector2(x0 + (k + 0.5) * g * 1.0, y), g, ch, Color.WHITE, Color("6c5ce7") if diff else Pal.INK)
+
+
+func _art_wthread(c: Vector2, u: float) -> void:
+	var letters := "SUNTEBAMP"
+	var order := [0, 1, 2, 5, 4, 3, 6, 7, 8]
+	var g := u * 0.24
+	var o := c - Vector2(g, g)
+	Ui.rrect(self, Rect2(o - Vector2(g, g) * 0.7, Vector2(g, g) * 3.4), Color.WHITE, g * 0.4)
+	var k := fposmod(_t * 0.45, 1.3)
+	var cnt := clampi(int(k * 9.0) + 1, 1, 9)
+	var cols := [Color("ff8a5c"), Color("4d9bff"), Color("37c98b")]
+	for i in cnt - 1:
+		var a: int = order[i]
+		var b: int = order[i + 1]
+		var col: Color = cols[i / 3] if i % 3 != 2 else Color(0.5, 0.5, 0.6, 0.4)
+		draw_line(o + Vector2(a % 3, a / 3) * g, o + Vector2(b % 3, b / 3) * g, col, g * 0.22, true)
+	for i in 9:
+		Ui.text_centered(self, Ui.BOLD, letters[i], o + Vector2(i % 3, i / 3) * g, int(g * 0.5), Pal.INK)
+
+
+func _art_pack(c: Vector2, u: float) -> void:
+	var g := u * 0.17
+	var o := c - Vector2(g * 2.0, g * 2.2)
+	var fixed := {Vector2i(0, 1): "S", Vector2i(1, 1): "U", Vector2i(1, 0): "B", Vector2i(1, 2): "S"}
+	var drop := ["A", "N", "T"]
+	for q: Vector2i in fixed:
+		_mini_tile(o + Vector2(q) * g, g, fixed[q], Color.WHITE, Pal.INK)
+	# ANT slides in down the right side, onto the N
+	var k := fposmod(_t * 0.45, 1.0)
+	var e := clampf(k / 0.5, 0.0, 1.0)
+	e = 1.0 - pow(1.0 - e, 3.0)
+	var at := Vector2(2, 0)
+	for i in 3:
+		var q := o + (at + Vector2(0, i)) * g + Vector2(g * 2.5 * (1.0 - e), 0)
+		_mini_tile(q, g, drop[i], Color("ffd27a"), Pal.INK)
