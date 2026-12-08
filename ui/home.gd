@@ -7,6 +7,7 @@ var jar: JarView
 var _logo: Label
 var _count: Label
 var _gear: JuicyButton
+var _shelf: JuicyButton
 var _cards: Array[GameCard] = []
 var _groups: Array = []        # [Label, Array[GameCard]]
 var _scroll: ScrollContainer
@@ -28,6 +29,7 @@ func _ready() -> void:
 	_logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_page.add_child(_logo)
 	_count = Ui.label("", 24, Pal.MUTED, false)
+	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_page.add_child(_count)
 	_gear = JuicyButton.make("", "gear", Pal.CARD, Pal.INK)
 	_gear.radius = 26
@@ -36,6 +38,16 @@ func _ready() -> void:
 	jar = JarView.new()
 	jar.mouse_filter = MOUSE_FILTER_PASS
 	_page.add_child(jar)
+	_shelf = JuicyButton.make("Shelf", "", Pal.CARD, Pal.INK)
+	_shelf.font_size = 22
+	_shelf.radius = 22
+	_shelf.depth = 4.0
+	_shelf.pressed.connect(func() -> void:
+		if open_sheet():
+			return
+		Sfx.play("pop")
+		Shelf.open(self))
+	_page.add_child(_shelf)
 	var today: Dictionary = Games.LIST[Games.todays_pick()]
 	var top := _add_card(today)
 	top.wide = true
@@ -55,6 +67,7 @@ func _ready() -> void:
 	_layout()
 	Fx.slide_in(_logo, Vector2(-40, 0), 0.05)
 	Fx.pop_in(_gear, 0.15)
+	Fx.pop_in(_shelf, 0.2)
 	Fx.slide_in(jar, Vector2(0, 30), 0.05)
 	for i in _cards.size():
 		Fx.pop_in(_cards[i], 0.12 + i * 0.05, 0.8)
@@ -112,7 +125,8 @@ func _layout() -> void:
 		Ui.place(_logo, Rect2(x0, top, 400, 76))
 		Ui.place(_gear, Rect2(x0 + w - 84, top, 84, 84))
 		Ui.place(jar, Rect2(x0, top + 130, lw - 40, minf(size.y - 34.0 - ins.y - top - 210, 820)))
-		Ui.place(_count, Rect2(x0, jar.position.y + jar.size.y + 20, lw - 40, 34))
+		Ui.place(_count, Rect2(x0, jar.position.y + jar.size.y + 20, lw - 40 - 140, 34))
+		Ui.place(_shelf, Rect2(x0 + lw - 40 - 130, jar.position.y + jar.size.y + 12, 130, 50))
 		_layout_cards(Rect2(x0 + lw, top + 120, w - lw, 0), gap, 190.0, ins.y)
 		return
 	var cw := minf(size.x - 40.0, 680.0)
@@ -122,7 +136,8 @@ func _layout() -> void:
 	var y := top + 96.0
 	var jar_h := clampf(size.y * 0.26, 250.0, 420.0)
 	Ui.place(jar, Rect2(cx, y, cw, jar_h))
-	Ui.place(_count, Rect2(cx, y + jar_h + 10, cw, 34))
+	Ui.place(_count, Rect2(cx + 10, y + jar_h + 10, cw - 160, 34))
+	Ui.place(_shelf, Rect2(cx + cw - 130, y + jar_h + 2, 130, 50))
 	_layout_cards(Rect2(cx, y + jar_h + 60.0, cw, 0), gap, 200.0, ins.y)
 
 

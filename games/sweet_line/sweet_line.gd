@@ -126,14 +126,18 @@ func _resume(s: Variant) -> void:
 	_enter()
 
 
+func _undo_stack() -> Variant:
+	return _history
+
+
 func _options() -> Array[Dictionary]:
 	return [
 		Rules.row("wrapped", "Mystery candies", ["Auto", "None", "Some", "Lots", "All"], [null, 0.0, 0.2, 0.45, 1.0]),
 		Rules.row("colors", "Colours", ["Auto", "3", "4", "5", "6", "7", "8"], [null, 3, 4, 5, 6, 7, 8]),
-		Rules.row("tubes", "Jars", ["Auto", "3", "4", "5", "6"], [null, 3, 4, 5, 6]),
+		Rules.row("tubes", "Jars", ["Auto", "3", "4", "5", "6", "8"], [null, 3, 4, 5, 6, 8]),
 		Rules.row("open", "Open boxes", ["Auto", "2", "3"], [null, 2, 3]),
 		Rules.row("belt", "Belt room", ["Tight", "Auto", "Roomy", "Huge"], [0, null, 2, 5], 1),
-		Rules.row("speed", "Belt speed", ["Slow", "Normal", "Fast"], [0.6, 1.0, 1.5], 1),
+		Rules.row("speed", "Belt speed", ["Slow", "Normal", "Fast", "Frantic"], [0.6, 1.0, 1.5, 2.3], 1),
 	]
 
 

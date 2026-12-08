@@ -14,14 +14,16 @@ Godot 4.7, portrait phones first, web second. Compatibility renderer everywhere.
 ## The loop
 
 Home -> pick a game -> solve -> a marble drops into the jar -> Next puzzle.
-36 marbles fill a jar; full jars are counted and shelved. The jar is a small physics toy:
+36 marbles fill a jar; full jars go on the shelf (Shelf button on home: every jar drawn still on wooden
+planks, tap one to take it down and shake it). Jars filled before the shelf kept marbles are rebuilt
+from the solve history, ordered by when each puzzle was last opened. The jar is a small physics toy:
 tap it to shake it, tilt the phone to slosh it.
 
 ## Games
 
 | Game | Rule | Twist | What the generator guarantees |
 |---|---|---|---|
-| **Lilypad** | One frog per row, column and pond; frogs never touch | Drag to paint marks; clashing frogs look sad | Exactly one solution (ponds are repaired until unique) |
+| **Lilypad** | One frog per row, column and pond; frogs never touch | Hold to place a frog, tap to cross out or clear, drag to cross out; clashing frogs look sad | Exactly one solution (ponds are repaired until unique) |
 | **Sweet Line** | Pop candy out of mixed jars; the belt carries it to matching boxes | The belt *is* the spare space, and it is small | Solvable; belt sized by simulated play |
 | **Jam Roll** | Roll over anything smaller than you; reach the target size in time | One thumb, fixed camera, picnic blanket | Enough small stuff at every size to pass the target (time is not proven) |
 | **One Thread** | One line through every square, beads in order | Walls at some difficulties | At least one solution (built from a real full-board path) |
@@ -29,7 +31,7 @@ tap it to shake it, tilt the phone to slosh it.
 | **Glow Hive** | Glow Jars on hexagons (6 turns per tile) | Same scene, `hex` when the id is `glow_hive` | Same spanning-tree guarantee |
 | **Sticker Sheet** | Nonogram: clues count filled runs | Solving peels off a coloured sticker | Exactly one answer, reachable by line logic alone (cells given away where it sticks) |
 | **Lunchbox** | Pack every snack into the box, no gaps | Drag to move, tap to turn; spare snacks and sauce cups later | Solvable with turns only (the box is cut into the pieces) |
-| **Nibble** | Send nibblers to eat the picture from the outside in | Few seats; a nibbler sits until it's eaten its fill | Sending lane fronts in the generator's order always clears it |
+| **Nibble** | Send nibblers to eat the picture from the outside in | Few seats; a nibbler sits until it's eaten its fill, one bite at a time | Sending lane fronts in the generator's order (waiting for the eating to stop) always clears it |
 | **Fade Words** | Find hidden words in straight lines | Only lengths are shown; letters no word needs fade. From Medium, letters fall and order matters | Every letter is in a word; falling boards clear in the generator's order |
 | **Tumblers** | Spin columns until every row is a word | First wheel pinned | Exactly one set of turns makes common words |
 | **Rungs** | Change one letter per rung, top word to bottom | Typed on an on-screen keyboard | Ladder is a shortest one; rungs given until only one ladder of common words fits |
@@ -155,7 +157,8 @@ Turn-based blobs versus robots on Hold Out's terrain. Last team standing wins; n
 
 - Drag along a row or column to paint (the stroke locks to the first direction moved; dragging back
   un-paints). The Fill / Cross toggle sits under the board; right-click always crosses.
-- Pictures: generated "critters" (mirrored blobs with eye holes, `Pixels.critter`) or hand-drawn treats
+- Pictures: generated "critters" (lopsided blobs with eye holes, `Pixels.critter`: a mirror image whose
+  right half drifts 35-60%, since a perfect mirror gives half the puzzle away) or hand-drawn treats
   (`core/pixels.gd`, shared with Nibble). Auto uses treats at 6-8.
 - `nono.gd`: a DP line solver run to a fixpoint. The generator keeps the critter that leaves fewest
   unknowns (24 tries), then gives away cells until the line solver finishes. So: unique, no guessing.
@@ -171,14 +174,24 @@ Turn-based blobs versus robots on Hold Out's terrain. Last team standing wins; n
 
 ### Nibble (`games/nibble`)
 
-- Picture: posterized noise ("swirls") or a treat on two-tone striped sky, 10-24 cells wide.
-- Rules (`nibble_sim.gd`): a cell is exposed on the edge or next to an eaten cell. Seated nibblers eat
-  exposed cells of their colour a ring at a time, in arrival order, until their count is used up, then
-  leave. All seats waiting and nobody able to bite = too full (undo or retry).
-- Generator plays a sim with fewer seats than the player gets (slack 3 at Gentle, 0 at 10), and never
-  gives the last free seat to a nibbler that would wait. That order is dealt into 2-4 lanes.
-- Hint: depth-first search over lane fronts (1500 sims), flashes the first lane of a way through.
-- The board resolves instantly; bites play back at 45 ms a ring. Sending again finishes them at once.
+- Picture: nested swirls (posterized noise laid over rings, so outer bands wrap inner ones and must be
+  eaten first; curated palettes whose neighbouring bands differ in hue) or a treat on sky and tablecloth
+  (the two soft colours furthest from the treat's own), 10-26 cells wide (Swirl size option up to 36).
+- Rules (`nibble_sim.gd`): a cell is exposed on the edge or next to an eaten cell. Time runs in steps:
+  each step every seated nibbler, in arrival order, bites the exposed cell of its colour that has been
+  exposed longest, until its count is used up, then leaves. All seats waiting and nobody able to bite =
+  too full (undo or retry).
+- The scene runs steps on a clock (Eating speed option: Normal 75 ms, Slow, Fast, Bite by bite);
+  holding the picture eats 4x faster. Seats stay busy while nibblers eat, so sending fast doesn't help.
+  Moves are saved as [lane, step], so Continue and undo replay to the exact moment.
+- Generator plays a sim with fewer seats than the player gets, never giving the last free seat to a
+  nibbler that would wait, and deals that order into 2-5 lanes. It builds up to `tries` deals and keeps
+  the one a casual bot (sends a front that can eat its fill, 15% of the time any front, parks a random one
+  when nothing fits) wins closest to the target: 97% at Gentle down to 32% at Fiendish.
+  Measured over 16 seeds: a spammer wins ~19% at 10 and ~35% at 8; a careful greedy player ~70% at 10.
+  Greedy is strong here because eating something reachable never hurts; the real decisions are which
+  blocked nibbler to park.
+- Hint: depth-first search over lane fronts (1500 sims) from the settled board, flashes the first lane.
 
 ### Word games (`games/words`)
 
@@ -213,8 +226,11 @@ lays them over a difficulty's parameters.
 - A puzzle is (game, difficulty 1-10, seed, options). Code: `LP7-K3F9QX`. See `core/puzzle.gd` for the rules
   generators must follow; bump a game's `gen` in `core/games.gd` whenever its output changes.
 - Every puzzle opened is recorded (cap 2000 per game, unsolved oldest dropped first) and can be replayed
-  from Past puzzles or by code. Continue restores the moves too (`_state` / `_resume`), except in the
-  bomb games and Jam Roll, which start the same level over.
+  from Past puzzles or by code. Continue restores the moves too (`_state` / `_resume`), and the last 300
+  undo steps (a game returns its live stack from `_undo_stack()`), except in the bomb games and Jam Roll,
+  which start the same level over.
+- The header shows a play timer (games with tools; arcade games have their own HUD) and a "?" sheet
+  with the rules and win condition from `core/help.gd`.
 - Hints are locked every round: the first asks, the rest don't, and the total shows on the win sheet.
 - Sticks stay where you first touch; "Sticks follow thumb" in Settings brings back the trailing kind.
 - A puzzle earns its marble once. Replays keep the best time.
@@ -264,15 +280,17 @@ windows get a two-pane home. Notches and home bars go through `Ui.insets()`.
 ```
 main.gd            screen stack + circle-wipe transition
 core/  pal games puzzle rules save sfx fx stick colours, registry, seeds + codes, options, storage, audio, motion
+core/help.gd       the "?" text for each game
 ui/    ui icons art juicy_button sheet confetti jar_view game_card game_screen step_slider history_list
-       history_sheet start_sheet options_sheet choice_row home
+       history_sheet start_sheet options_sheet choice_row home shelf
 games/<id>/        one scene + one script per game; generators / props beside them
 tools/harness      dev-only: generator checks, scripted playthroughs, screenshots
 ```
 
 **Adding a game:** make a scene extending `GameScreen`, implement `_setup`, `_start`,
-`_layout_play`, `_describe` (it must work off-tree), optionally `_options` and `_state`/`_resume`, call `win()` / `lose()`, append one entry to `core/games.gd` (LIST and HOME) and a card drawing in
-`ui/game_card.gd`.
+`_layout_play`, `_describe` (it must work off-tree), optionally `_options`, `_state`/`_resume` and
+`_undo_stack`, call `win()` / `lose()`, append one entry to `core/games.gd` (LIST and HOME), a card drawing in
+`ui/game_card.gd` and a help text in `core/help.gd`.
 
 **Testing** (`godot` = the 4.7 binary):
 

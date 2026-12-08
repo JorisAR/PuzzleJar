@@ -128,23 +128,29 @@ func _resume(s: Variant) -> void:
 	_relight(true)
 
 
+func _undo_stack() -> Variant:
+	return _undo
+
+
 func _options() -> Array[Dictionary]:
 	if hex:
 		return [
 			Rules.row("dims", "Board", ["Auto", "3×3", "4×5", "5×6", "6×7", "6×8", "7×9"],
 				[null, Vector2i(3, 3), Vector2i(4, 5), Vector2i(5, 6), Vector2i(6, 7), Vector2i(6, 8), Vector2i(7, 9)]),
 			Rules.row("fixed", "Tiles already right", ["None", "Some", "Lots"], [0.0, 0.18, 0.36]),
+			Rules.row("giant", "Giant board", ["Off", "8×11", "9×13", "10×15"], [null, Vector2i(8, 11), Vector2i(9, 13), Vector2i(10, 15)]),
 		]
 	return [
 		Rules.row("dims", "Board", ["Auto", "3×3", "4×5", "5×6", "6×7", "6×8", "7×9"],
 			[null, Vector2i(3, 3), Vector2i(4, 5), Vector2i(5, 6), Vector2i(6, 7), Vector2i(6, 8), Vector2i(7, 9)]),
 		Rules.row("wrap", "Edges join up", ["Off", "On"], [false, true]),
 		Rules.row("fixed", "Tiles already right", ["None", "Some", "Lots"], [0.0, 0.18, 0.36]),
+		Rules.row("giant", "Giant board", ["Off", "8×11", "9×13", "10×15"], [null, Vector2i(8, 11), Vector2i(9, 13), Vector2i(10, 15)]),
 	]
 
 
 func _describe(d: int) -> String:
-	var v: Vector2i = rules().get("dims", dims(d))
+	var v: Vector2i = rules().get("giant", rules().get("dims", dims(d)))
 	return "%d × %d tiles" % [v.x, v.y]
 
 
@@ -157,7 +163,7 @@ func _start() -> void:
 	_lit_count = 0
 	var r := rng()
 	var o := rules()
-	var dm: Vector2i = o.get("dims", dims(diff))
+	var dm: Vector2i = o.get("giant", o.get("dims", dims(diff)))
 	_wrap = o.get("wrap", false) and not hex
 	_rule.text = "Light runs off one edge and in at the other." if _wrap else rule
 	w = dm.x

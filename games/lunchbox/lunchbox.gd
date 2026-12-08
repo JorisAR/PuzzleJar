@@ -141,10 +141,10 @@ func _setup() -> void:
 
 func _options() -> Array[Dictionary]:
 	return [
-		Rules.row("dims", "Box", ["Auto", "4×4", "5×5", "6×6", "7×7", "8×8"],
-			[null, Vector2i(4, 4), Vector2i(5, 5), Vector2i(6, 6), Vector2i(7, 7), Vector2i(8, 8)]),
-		Rules.row("spares", "Spare snacks", ["Auto", "None", "1", "2", "3"], [null, 0, 1, 2, 3]),
-		Rules.row("holes", "Sauce cups", ["Auto", "None", "2", "4"], [null, 0, 2, 4]),
+		Rules.row("dims", "Box", ["Auto", "4×4", "5×5", "6×6", "7×7", "8×8", "10×10"],
+			[null, Vector2i(4, 4), Vector2i(5, 5), Vector2i(6, 6), Vector2i(7, 7), Vector2i(8, 8), Vector2i(10, 10)]),
+		Rules.row("spares", "Spare snacks", ["Auto", "None", "1", "2", "3", "5"], [null, 0, 1, 2, 3, 5]),
+		Rules.row("holes", "Sauce cups", ["Auto", "None", "2", "4", "6"], [null, 0, 2, 4, 6]),
 	]
 
 
@@ -202,6 +202,10 @@ func _resume(s: Variant) -> void:
 		pc.at = Vector2i(v[1], v[2])
 		pc.locked = v[3]
 	_layout_play()
+
+
+func _undo_stack() -> Variant:
+	return _undo
 
 
 func _layout_play() -> void:

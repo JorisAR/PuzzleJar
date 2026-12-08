@@ -85,6 +85,10 @@ func _resume(s: Variant) -> void:
 	cur = Vector2i(0, _first_open())
 
 
+func _undo_stack() -> Variant:
+	return _history
+
+
 func _layout_play() -> void:
 	canvas.position = Vector2.ZERO
 	canvas.size = play.size

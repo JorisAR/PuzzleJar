@@ -201,7 +201,7 @@ func _setup() -> void:
 func _options() -> Array[Dictionary]:
 	return [
 		Rules.row("pics", "Pictures", ["Auto", "Critters", "Treats"], ["auto", "critter", "art"]),
-		Rules.row("n", "Critter size", ["Auto", "5", "8", "10", "13", "15"], [0, 5, 8, 10, 13, 15]),
+		Rules.row("n", "Critter size", ["Auto", "5", "8", "10", "13", "15", "20"], [0, 5, 8, 10, 13, 15, 20]),
 		Rules.row("bad", "Point out mistakes", ["Off", "On"], [false, true]),
 		Rules.row("auto", "Cross out finished lines", ["Off", "On"], [false, true]),
 	]
@@ -261,6 +261,10 @@ func _resume(s: Variant) -> void:
 	for c: int in s[1]:
 		locked[c] = true
 	_check(false)
+
+
+func _undo_stack() -> Variant:
+	return _undo
 
 
 func _layout_play() -> void:

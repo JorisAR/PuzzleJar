@@ -1,6 +1,7 @@
 extends GameScreen
 ## One frog per row, column and pond; frogs never touch, even diagonally.
-## Tap cycles empty -> ripple mark -> frog. Drag paints marks.
+## Tap puts a cross on an empty square and clears anything else. Hold to place a frog.
+## Drag paints crosses.
 
 enum { EMPTY, MARK, FROG }
 
@@ -15,6 +16,7 @@ var _undo: Array[PackedByteArray] = []
 var _locked := {}
 var _press := -1
 var _drag := false
+var _held := 0.0             # how long the finger has stayed on _press
 var _paint := EMPTY
 var _blink_in := 1.0
 var _auto_mark := false
@@ -53,6 +55,10 @@ class Cell:
 		set(v):
 			k = v
 			queue_redraw()
+	var hold := 0.0: # 0..1 while a finger is held here
+		set(v):
+			hold = v
+			queue_redraw()
 
 	func set_state(s: int) -> void:
 		if s == state:
@@ -86,11 +92,17 @@ class Cell:
 			draw_line(Vector2(size.x * 0.16, size.y - 1), Vector2(size.x * 0.84, size.y - 1), line, 2.0)
 		var c := size * 0.5
 		var u := size.x
+		if hold > 0.0 and state != 2:
+			Art.circle(self, c, u * 0.36 * hold, Color(1, 1, 1, 0.35 * hold))
+			draw_arc(c, u * 0.36, -PI * 0.5, -PI * 0.5 + TAU * hold, 32, Color(color.darkened(0.35), 0.8), u * 0.05, true)
 		if state == 1:
-			var m := color.darkened(0.38)
-			var h := u * 0.11 * k
-			draw_line(c - Vector2(h, h), c + Vector2(h, h), m, u * 0.06, true)
-			draw_line(c - Vector2(h, -h), c + Vector2(h, -h), m, u * 0.06, true)
+			var h := u * 0.12 * k
+			var sh := Vector2(0, u * 0.025)
+			var dim := Color(color.darkened(0.3), 0.5)
+			draw_line(c - Vector2(h, h) + sh, c + Vector2(h, h) + sh, dim, u * 0.075, true)
+			draw_line(c - Vector2(h, -h) + sh, c + Vector2(h, -h) + sh, dim, u * 0.075, true)
+			draw_line(c - Vector2(h, h), c + Vector2(h, h), Color.WHITE, u * 0.075, true)
+			draw_line(c - Vector2(h, -h), c + Vector2(h, -h), Color.WHITE, u * 0.075, true)
 		elif state == 2:
 			var kk := maxf(k, 0.0)
 			Art.ellipse(self, c + Vector2(0, u * 0.2), u * 0.4 * minf(kk, 1.0), u * 0.19 * minf(kk, 1.0), Color("2fa06c"))
@@ -168,9 +180,13 @@ func _resume(s: Variant) -> void:
 	_check()
 
 
+func _undo_stack() -> Variant:
+	return _undo
+
+
 func _options() -> Array[Dictionary]:
 	return [
-		Rules.row("size", "Pond size", ["Auto", "5", "6", "7", "8", "9"], [null, 5, 6, 7, 8, 9]),
+		Rules.row("size", "Pond size", ["Auto", "5", "6", "7", "8", "9", "10"], [null, 5, 6, 7, 8, 9, 10]),
 		Rules.row("marks", "Mark ruled-out squares for me", ["Off", "On"], [false, true]),
 		Rules.row("clash", "Point out clashing frogs", ["On", "Off"], [true, false]),
 		Rules.row("gift", "Frogs already placed", ["None", "1", "2"], [0, 1, 2]),
@@ -214,14 +230,15 @@ func _board_input(e: InputEvent) -> void:
 		if e.pressed:
 			_press = _cell_at(e.position)
 			_drag = false
+			_held = 0.0
 		else:
 			if _press >= 0 and not _drag:
 				tap(_press)
-			_press = -1
-			_drag = false
+			_release()
 	elif e is InputEventMouseMotion and _press >= 0:
 		var c := _cell_at(e.position)
 		if not _drag and c != _press and c >= 0:
+			cells[_press].hold = 0.0
 			_drag = true
 			_paint = EMPTY if state[_press] == MARK else MARK
 			_undo.append(state.duplicate())
@@ -238,12 +255,38 @@ func _paint_cell(c: int) -> void:
 	Save.buzz(6)
 
 
+func _release() -> void:
+	if _press >= 0:
+		cells[_press].hold = 0.0
+	_press = -1
+	_drag = false
+	_held = 0.0
+
+
+const HOLD_SECS := 0.32
+
+
+## Long press: a frog goes here.
+func _hold_done(c: int) -> void:
+	_release()
+	if _locked.has(c):
+		Fx.shake(cells[c])
+		return
+	if state[c] == FROG:
+		return
+	_place(c, FROG)
+
+
+## Tap: cross out an empty square, clear anything else.
 func tap(c: int) -> void:
 	if _locked.has(c):
 		Fx.shake(cells[c])
 		return
+	_place(c, MARK if state[c] == EMPTY else EMPTY)
+
+
+func _place(c: int, to: int) -> void:
 	_undo.append(state.duplicate())
-	var to := (state[c] + 1) % 3
 	_put(c, to)
 	match to:
 		MARK:
@@ -365,6 +408,14 @@ func _on_hint() -> void:
 
 func _process(dt: float) -> void:
 	super(dt)
+	if _press >= 0 and not _drag and not over and not paused:
+		_held += dt
+		var k := clampf((_held - 0.06) / (HOLD_SECS - 0.06), 0.0, 1.0)
+		if state[_press] != FROG and not _locked.has(_press):
+			cells[_press].hold = k
+		if _held >= HOLD_SECS:
+			_hold_done(_press)
+			Save.buzz(18)
 	_blink_in -= dt
 	if _blink_in > 0.0:
 		return

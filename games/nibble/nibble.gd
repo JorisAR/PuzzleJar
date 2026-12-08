@@ -2,24 +2,28 @@ extends GameScreen
 @warning_ignore_start("integer_division")
 ## Send nibblers to eat the picture from the outside in. Each eats its own colour, but only
 ## what it can reach; a seat stays taken until its nibbler has eaten its fill.
+## The sim runs on a clock (one bite per seated nibbler per step), so seats really are busy.
 
-const RING := 0.045                # seconds between rings of bites
 const FLY := 0.16
+const SPEEDS := {"normal": 0.075, "slow": 0.13, "fast": 0.035, "bite": 0.22}
 
 var gen := {}
 var sim: NibbleSim
 var lanes: Array = []
 var ptr := PackedInt32Array()
-var moves: Array[int] = []
+var moves: Array = []               # [lane, step it was sent at]
+var steps := 0                     # steps that took at least one bite
+var bite := 0.075                  # seconds per step
+var _acc := 0.0
+var _hurry := false                # a finger is held on the picture
+var _last_sfx := 0.0
 var colors: Array[Color] = []
 var pic: Pic
 var seat_bar: Control
 var lane_nodes: Array[Lane] = []
 var munch := {}                    # id -> Muncher
 var seat_rects: Array[Rect2] = []
-var _queue: Array = []             # [time, cell, id], sorted by time
 var _clock := 0.0
-var _ending := false
 var _last_bite := 0.0
 
 
@@ -36,6 +40,10 @@ class Pic:
 			back = v
 			queue_redraw()
 
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			g._hurry = e.pressed
+
 	func _draw() -> void:
 		if idx.size() != w * h or gone.size() != w * h:
 			return
@@ -43,19 +51,29 @@ class Pic:
 		Ui.rrect(self, Rect2(Vector2(-10, -2), size + Vector2(20, 22)), Color(0, 0, 0, 0.08), 22)
 		Ui.rrect(self, Rect2(Vector2(-10, -10), size + Vector2(20, 20)), Color.WHITE, 22)
 		var now: float = g._clock
+		var gap := clampf(u * 0.07, 1.0, 2.5)
+		var plate := Color(g.accent, 0.07)
 		for i in w * h:
 			var r := Rect2(Vector2(i % w, i / w) * u, Vector2(u, u))
 			var col: Color = g.colors[idx[i]]
 			var k := 0.0
-			if gone[i] >= 0.0:
-				k = clampf((now - gone[i]) / 0.16, 0.0, 1.0)
+			if gone[i] >= 0.0 or gone[i] < -50.0:
+				k = 1.0 if gone[i] < -50.0 else clampf((now - gone[i]) / 0.2, 0.0, 1.0)
 				if back > 0.0:
 					var q := float(i % w + i / w) / float(w + h)
 					k = 1.0 - clampf(back * 2.0 - q, 0.0, 1.0)
+				if k > 0.0:
+					draw_rect(r.grow(-gap * 0.5), plate)
 			if k >= 1.0:
 				continue
-			var s := (1.0 - k) * u
-			draw_rect(Rect2(r.get_center() - Vector2(s, s) * 0.5, Vector2(s, s)).grow(0.4), col.lightened(0.25 * k))
+			# a tile swells a little, then shrinks away
+			var s := (u - gap) * (1.0 + 0.25 * sin(minf(k * 2.0, 1.0) * PI) - k)
+			var t := Rect2(r.get_center() - Vector2(s, s) * 0.5, Vector2(s, s))
+			var c := col.lightened(0.35 * k)
+			draw_rect(t, c)
+			if s > 6.0:
+				draw_rect(Rect2(t.position, Vector2(s, s * 0.2)), c.lightened(0.16))
+				draw_rect(Rect2(t.position + Vector2(0, s * 0.84), Vector2(s, s * 0.16)), c.darkened(0.08))
 		for cr: Array in crumbs:
 			var t: float = clampf((now - cr[2]) / 0.3, 0.0, 1.0)
 			var p: Vector2 = (cr[0] as Vector2).lerp(cr[1], t * t) - Vector2(0, sin(t * PI) * 40.0)
@@ -147,7 +165,7 @@ func _setup() -> void:
 	rule = "Nibble from the outside in. Seats are few!"
 	pic = Pic.new()
 	pic.g = self
-	pic.mouse_filter = MOUSE_FILTER_IGNORE
+	pic.mouse_filter = MOUSE_FILTER_STOP
 	play.add_child(pic)
 	seat_bar = Control.new()
 	seat_bar.mouse_filter = MOUSE_FILTER_IGNORE
@@ -158,8 +176,12 @@ func _setup() -> void:
 func _options() -> Array[Dictionary]:
 	return [
 		Rules.row("pics", "Pictures", ["Auto", "Treats", "Swirls"], ["auto", "art", "swirl"]),
-		Rules.row("seats", "Seats", ["Auto", "3", "4", "5", "6"], [null, 3, 4, 5, 6]),
+		Rules.row("seats", "Seats", ["Auto", "3", "4", "5", "6", "2"], [null, 3, 4, 5, 6, 2]),
 		Rules.row("peek", "Look ahead", ["2", "None", "1", "4"], [2, 0, 1, 4]),
+		Rules.row("speed", "Eating speed", ["Normal", "Slow", "Fast", "Bite by bite"], ["normal", "slow", "fast", "bite"]),
+		Rules.row("size", "Swirl size", ["Auto", "10", "16", "24", "30", "36"], [null, 10, 16, 24, 30, 36]),
+		Rules.row("levels", "Swirl colours", ["Auto", "3", "4", "5", "6"], [null, 3, 4, 5, 6]),
+		Rules.row("lanes", "Lanes", ["Auto", "2", "3", "4", "5", "6"], [null, 2, 3, 4, 5, 6]),
 	]
 
 
@@ -175,7 +197,11 @@ func _describe(d: int) -> String:
 func _start() -> void:
 	var o := rules()
 	o.erase("peek")
-	gen = NibbleGen.make(diff, rng(), o)
+	bite = SPEEDS[o.get("speed", "normal")]
+	o.erase("speed")
+	gen = await NibbleGen.make_async(diff, rng(), o, self)
+	if not is_inside_tree():
+		return
 	colors = gen.colors
 	lanes = gen.lanes
 	for ln in lane_nodes:
@@ -191,7 +217,7 @@ func _start() -> void:
 	pic.h = gen.h
 	pic.idx = gen.idx
 	pic.back = 0.0
-	_rebuild([])
+	_rebuild([], 0)
 	_layout_play()
 	Fx.pop_in(pic, 0.0, 0.9, 0.35)
 	for i in lane_nodes.size():
@@ -199,20 +225,16 @@ func _start() -> void:
 
 
 func _state() -> Variant:
-	return moves.duplicate()
+	return {"moves": moves.duplicate(true), "steps": steps}
 
 
 func _resume(s: Variant) -> void:
-	var m: Array[int] = []
-	for v: int in s:
-		m.append(v)
-	_rebuild(m)
+	if s is Dictionary:
+		_rebuild(s.get("moves", []), int(s.get("steps", 0)))
 
 
-## Replays `m` from the start with no animation.
-func _rebuild(m: Array[int]) -> void:
-	_queue.clear()
-	_ending = false
+## Replays `m` from the start with no animation, up to `upto` steps.
+func _rebuild(m: Array, upto: int) -> void:
 	pic.crumbs.clear()
 	for id: int in munch:
 		(munch[id] as Muncher).queue_free()
@@ -221,22 +243,45 @@ func _rebuild(m: Array[int]) -> void:
 	ptr.resize(lanes.size())
 	ptr.fill(0)
 	moves.clear()
-	for k in m:
-		var it: Array = lanes[k][ptr[k]]
-		ptr[k] += 1
-		moves.append(k)
-		sim.send(it[0], it[1])
-		sim.settle()
+	steps = 0
+	_acc = 0.0
+	var i := 0
+	var guard := 0
+	while guard < 100000:
+		guard += 1
+		while i < m.size() and int(m[i][1]) <= steps:
+			_seat(int(m[i][0]))
+			i += 1
+		if steps >= upto and i >= m.size():
+			break
+		if sim.step().is_empty():
+			if i >= m.size():
+				break
+			_seat(int(m[i][0])) # recorded out of step; carry on regardless
+			i += 1
+			continue
+		steps += 1
 	pic.gone.resize(gen.w * gen.h)
-	for i in gen.w * gen.h:
-		pic.gone[i] = -1.0 if sim.col[i] >= 0 else -100.0
-	for i in sim.seats.size():
-		var st: Dictionary = sim.seats[i]
+	for c in gen.w * gen.h:
+		pic.gone[c] = -1.0 if sim.col[c] >= 0 else -100.0
+	for k in sim.seats.size():
+		var st: Dictionary = sim.seats[k]
 		var mu := _muncher(st.c, st.n)
-		mu.set_meta("seat", i)
+		mu.set_meta("seat", k)
 		munch[st.id] = mu
 	_layout_play()
 	_redraw()
+
+
+## Takes lane k's front nibbler into the sim. Returns its [colour, count], or [] if there's no room.
+func _seat(k: int) -> Array:
+	if ptr[k] >= (lanes[k] as Array).size() or sim.free_seats() == 0:
+		return []
+	var it: Array = lanes[k][ptr[k]]
+	ptr[k] += 1
+	moves.append([k, steps])
+	sim.send(it[0], it[1])
+	return it
 
 
 func _muncher(c: int, n: int) -> Muncher:
@@ -320,18 +365,15 @@ func _send(k: int) -> void:
 	if ptr[k] >= (lanes[k] as Array).size():
 		Fx.shake(lane_nodes[k], 3.0)
 		return
-	_flush()
 	if sim.free_seats() == 0:
 		Fx.shake(lane_nodes[k], 4.0)
 		Fx.shake(seat_bar, 2.0)
 		Sfx.play("bad", 1.3, -6.0)
-		toast("No free seat")
+		toast("No free seat yet")
 		return
-	var it: Array = lanes[k][ptr[k]]
 	var from := lane_nodes[k].front_pos()
-	ptr[k] += 1
-	moves.append(k)
-	var id := sim.send(it[0], it[1])
+	var it := _seat(k)
+	var id: int = sim.next_id - 1
 	var mu := _muncher(it[0], it[1])
 	var seat := _free_seat()
 	mu.set_meta("seat", seat)
@@ -348,66 +390,61 @@ func _send(k: int) -> void:
 	Sfx.play("pop", 1.0 + 0.04 * (it[0] % 6))
 	Save.buzz(8)
 	Fx.punch(lane_nodes[k], 0.05)
-	var start := _clock + Fx.d(FLY)
-	for ev: Array in sim.settle():
-		_queue.append([start + ev[0] * Fx.d(RING), ev[1], ev[2]])
-	_ending = sim.left == 0 or sim.stuck()
 	_redraw()
 
 
-## Finish every bite still playing out, at once.
-func _flush() -> void:
-	for ev: Array in _queue:
-		_bite(ev[1], ev[2], false)
-	_queue.clear()
-	pic.crumbs.clear()
-
-
-func _bite(cell: int, id: int, show: bool) -> void:
-	pic.gone[cell] = _clock if show else -100.0
+func _bite(cell: int, id: int) -> void:
+	pic.gone[cell] = _clock
 	var mu: Muncher = munch.get(id)
 	if mu == null:
 		return
 	mu.n -= 1
-	if show:
-		mu.chew = 1.0
-		if pic.crumbs.size() < 60:
-			var u := pic.size.x / pic.w
-			var from := pic.position + Vector2(cell % pic.w + 0.5, cell / pic.w + 0.5) * u
-			pic.crumbs.append([from, mu.position + mu.size * 0.5, _clock, colors[gen.idx[cell]]])
+	mu.chew = 1.0
+	if pic.crumbs.size() < 40:
+		var u := pic.size.x / pic.w
+		var from := pic.position + Vector2(cell % pic.w + 0.5, cell / pic.w + 0.5) * u
+		pic.crumbs.append([from, mu.position + mu.size * 0.5, _clock, colors[gen.idx[cell]]])
+	if _clock - _last_sfx > 0.045:
+		_last_sfx = _clock
+		Sfx.play("tap", 1.25 + 0.04 * (mu.n % 9) + randf() * 0.08, -13.0)
 	if mu.n <= 0:
 		munch.erase(id)
-		if show:
-			Fx.punch(mu, 0.2, 0.2)
-			var t := Fx.pop_out(mu, 0.12, 0.22)
-			t.tween_callback(mu.queue_free)
-			Sfx.play("plop", 1.4, -4.0)
-		else:
-			mu.queue_free()
+		Fx.punch(mu, 0.2, 0.2)
+		var t := Fx.pop_out(mu, 0.12, 0.22)
+		t.tween_callback(mu.queue_free)
+		Sfx.play("plop", 1.4, -4.0)
+		Save.buzz(6)
 
 
 func _process(dt: float) -> void:
 	super(dt)
 	_clock += dt
-	var bites := 0
-	while not _queue.is_empty() and _queue[0][0] <= _clock:
-		var ev: Array = _queue.pop_front()
-		_bite(ev[1], ev[2], true)
-		bites += 1
-	if bites > 0:
-		Sfx.play("tap", randf_range(1.3, 1.6), -14.0)
+	if not over and not paused and sim != null and not _generating:
+		var rate := bite / (4.0 if _hurry else 1.0)
+		_acc += dt
+		var n := 0
+		while _acc >= rate and n < 8:
+			n += 1
+			_acc -= rate
+			if sim.seats.is_empty():
+				_acc = 0.0
+				break
+			var ev := sim.step()
+			if ev.is_empty():
+				_acc = 0.0
+				if sim.stuck():
+					lose("Too full!", "Every seat is waiting and nobody can reach a bite.", true)
+				break
+			steps += 1
+			_last_bite = _clock
+			for e: Array in ev:
+				_bite(e[0], e[1])
+		if sim.left == 0 and not over:
+			_celebrate()
 	if not pic.crumbs.is_empty():
 		pic.crumbs = pic.crumbs.filter(func(cr: Array) -> bool: return _clock - float(cr[2]) < 0.3)
-	if bites > 0:
-		_last_bite = _clock
-	if _clock - _last_bite < 0.35:
+	if _clock - _last_bite < 0.4 or not pic.crumbs.is_empty():
 		pic.queue_redraw()
-	if _ending and _queue.is_empty() and not over:
-		_ending = false
-		if sim.left == 0:
-			_celebrate()
-		elif sim.stuck():
-			lose("Too full!", "Every seat is waiting and nobody can reach a bite.", true)
 	for ln in lane_nodes:
 		ln.queue_redraw()
 
@@ -427,18 +464,17 @@ func _on_undo() -> void:
 	if moves.is_empty():
 		Fx.shake(_tool_btns[0], 2.0)
 		return
-	var m := moves.duplicate()
-	m.pop_back()
-	_rebuild(m)
+	var m := moves.duplicate(true)
+	var last: Array = m.pop_back()
+	_rebuild(m, int(last[1]))
 	Sfx.play("whoosh", 1.2, -6.0)
 
 
 func _on_restart() -> void:
-	_rebuild([])
+	_rebuild([], 0)
 
 
 func _on_hint() -> void:
-	_flush()
 	var path := NibbleGen.solve(sim, lanes, ptr)
 	if path.is_empty():
 		toast("No way through from here. Try undo.")

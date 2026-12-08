@@ -37,7 +37,13 @@ func _go(to: float, dur: float) -> void:
 
 func _process(dt: float) -> void:
 	_t += dt * (0.4 if Save.calm else 1.0)
-	queue_redraw()
+	_seen += dt
+	# The home page has twenty-odd of these: only animate the ones on screen, at ~30 fps.
+	if _seen < 1.0 / 30.0:
+		return
+	_seen = 0.0
+	if banner or get_viewport_rect().intersects(get_global_rect()):
+		queue_redraw()
 
 
 func _draw() -> void:

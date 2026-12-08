@@ -54,6 +54,8 @@ static func place(c: Control, r: Rect2) -> void:
 
 
 static func text_centered(ci: CanvasItem, font: Font, text: String, center: Vector2, fs: int, color: Color) -> void:
+	if fs < 1: # things popping in from nothing
+		return
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var y := center.y + (font.get_ascent(fs) - font.get_descent(fs)) * 0.5
 	ci.draw_string(font, Vector2(center.x - w * 0.5, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)

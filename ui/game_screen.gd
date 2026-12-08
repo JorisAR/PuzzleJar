@@ -9,6 +9,7 @@ signal closed
 signal won
 
 const COL_W := 680.0
+const UNDO_KEEP := 300           # undo steps kept for Continue
 
 var info := {}
 var diff := 3                # 1..10
@@ -24,6 +25,8 @@ var hints := 0               # given this round
 var hints_ok := false        # the player has agreed to hints this round
 var tools: Array[String] = ["undo", "restart", "hint"]
 var rule := ""
+var help := ""               # the "?" sheet; defaults to Help.TEXT for this game
+var show_clock := true       # small play timer in the header; games with their own HUD turn it off
 var play: Control            # subclasses put their board in here
 var column := Rect2()        # the content column, in screen coords
 
@@ -32,6 +35,9 @@ var _pill: JuicyButton
 var _rule: Label
 var _back: JuicyButton
 var _mute: JuicyButton
+var _help: JuicyButton
+var _timer: Label
+var _timer_secs := -1
 var _tool_btns: Array[JuicyButton] = []
 var _toast: Label
 var _busy: Busy
@@ -70,6 +76,10 @@ func _state() -> Variant:
 ## Undo of the above, called right after _start().
 func _resume(_s: Variant) -> void:
 	pass
+
+## The game's undo stack (the live array), so Continue can bring it back too.
+func _undo_stack() -> Variant:
+	return null
 
 ## Add game-specific rows (toggles and so on) to the puzzle sheet.
 func _sheet_extra(_s: Sheet) -> void:
@@ -126,6 +136,20 @@ func _ready() -> void:
 	_pill.pressed.connect(open_puzzle_sheet)
 	add_child(_pill)
 	_setup()
+	if help == "":
+		help = Help.text_of(info.get("id", ""))
+	if tools.is_empty():
+		show_clock = false
+	_help = JuicyButton.make("?", "", _btn_fill(), ink)
+	_help.radius = 26
+	_help.font_size = 30
+	_help.depth = 4.0
+	_help.visible = help != ""
+	_help.pressed.connect(open_help)
+	add_child(_help)
+	_timer = Ui.label("", 24, Color("b9b4e6") if dark else Pal.MUTED)
+	_timer.visible = show_clock
+	add_child(_timer)
 	_rule = Ui.label(rule, 24, Color("b9b4e6") if dark else Pal.MUTED, false)
 	add_child(_rule)
 	for id in tools:
@@ -170,6 +194,10 @@ func _layout() -> void:
 	Ui.place(_mute, Rect2(column.end.x - 84, top, 84, 84))
 	Ui.place(_title, Rect2(column.position.x + 90, top - 6, w - 180, 44))
 	Ui.place(_pill, Rect2(column.get_center().x - 150, top + 38, 300, 50))
+	var side := (w - 300.0) * 0.5 - 84.0     # room between a corner button and the pill
+	Ui.place(_timer, Rect2(column.position.x + 84, top + 38, side, 50))
+	var hs := minf(56.0, side - 8.0)
+	Ui.place(_help, Rect2(column.end.x - 84 - side * 0.5 - hs * 0.5, top + 36, hs, hs))
 	var y := top + 102
 	Ui.place(_rule, Rect2(column.position.x, y, w, 34))
 	y += 46.0
@@ -190,6 +218,7 @@ func _intro() -> void:
 	Fx.pop_in(_mute, 0.15)
 	Fx.slide_in(_title, Vector2(0, -24), 0.12)
 	Fx.pop_in(_pill, 0.2)
+	Fx.pop_in(_help, 0.22)
 	for i in _tool_btns.size():
 		Fx.slide_in(_tool_btns[i], Vector2(0, 60), 0.2 + i * 0.06)
 
@@ -250,6 +279,9 @@ func load_puzzle(p_seed: int, p_diff: int, p_opts := -1) -> void:
 	hints_ok = hints > 0
 	if table.get("state") != null:
 		_resume(table.state)
+		var u: Variant = _undo_stack()
+		if u is Array and table.get("undo") is Array:
+			(u as Array).assign(table.undo)
 	_show_hints()
 	over = false
 	_generating = false
@@ -324,8 +356,12 @@ func _hint_line() -> String:
 func store() -> void:
 	if over or _generating or info.is_empty() or not is_node_ready():
 		return
-	Save.tables[info.id] = {"seed": seed_value, "diff": diff, "opts": opts, "gen": info.gen, "state": _state(),
+	var t := {"seed": seed_value, "diff": diff, "opts": opts, "gen": info.gen, "state": _state(),
 		"hints": hints, "secs": elapsed}
+	var u: Variant = _undo_stack()
+	if u is Array and not u.is_empty():
+		t["undo"] = (u as Array).slice(-UNDO_KEEP).duplicate(true)
+	Save.tables[info.id] = t
 	Save.flush()
 
 
@@ -352,6 +388,11 @@ func toast(text: String, secs := 1.6) -> void:
 func _process(dt: float) -> void:
 	if not over and not paused:
 		elapsed += minf(dt, 0.1)
+	if show_clock and _timer:
+		var secs := int(elapsed)
+		if secs != _timer_secs:
+			_timer_secs = secs
+			_timer.text = Puzzle.clock(secs)
 
 
 # --- puzzle sheet ------------------------------------------------------------
@@ -389,6 +430,19 @@ func open_puzzle_sheet() -> void:
 		func() -> void:
 			s.close()
 			open_history())
+	s.show_up()
+
+
+func open_help() -> void:
+	if paused or help == "":
+		return
+	var s := _sheet()
+	s.add_title(info.title)
+	for para in help.split("
+
+"):
+		s.add_para(para, para.begins_with("Goal:"))
+	s.add_button("Got it", "check", accent, Color.WHITE, func() -> void: pass)
 	s.show_up()
 
 

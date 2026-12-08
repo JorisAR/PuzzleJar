@@ -132,7 +132,13 @@ func _play_all() -> void:
 						if g.over:
 							break
 				"nibble":
+					g.bite = 0.002
 					for k: int in g.gen.deal:
+						# the deal is safe for a patient player: wait for the eating to stop
+						for f in 600:
+							if not g.sim.can_bite():
+								break
+							await get_tree().process_frame
 						g._send(k)
 						check(not g.sim.stuck() or g.sim.left == 0, "nibble stuck following the deal")
 					for k in 300:

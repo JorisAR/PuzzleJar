@@ -1,17 +1,19 @@
 class_name NibbleSim
 extends RefCounted
 @warning_ignore_start("integer_division")
-## Nibble's rules, with no drawing, so the generator and the hint search play the real game.
+## Nibble's rules, with no drawing, so the generator, the hint search and the scene all
+## play the same game.
 ##
-## A cell can be eaten once it's on the edge or next to an eaten cell. Each nibbler in a
-## seat eats exposed cells of its own colour, a ring at a time, until its count runs out;
-## then it leaves and frees the seat. Seats act in arrival order, so the outcome only
-## depends on the order nibblers were sent, never on which seat they sat in.
+## A cell can be eaten once it's on the edge or next to an eaten cell. Time runs in steps:
+## each step, every seated nibbler (in arrival order) takes one bite of its own colour,
+## the exposed cell that has been exposed longest, until its count runs out; then it
+## leaves and frees the seat. The scene runs steps on a clock; the generator and the
+## hint search `settle()` between sends, which is what a patient player sees.
 
 var w := 0
 var h := 0
 var col := PackedInt32Array()       # colour per cell, -1 once eaten
-var open := {}                      # colour -> {cell: true}, exposed and uneaten
+var open := {}                      # colour -> {cell: true}, exposed and uneaten, oldest first
 var left := 0
 var cap := 4
 var seats: Array = []               # [{id, c, n}] in arrival order
@@ -64,34 +66,51 @@ func send(c: int, n: int) -> int:
 	return next_id - 1
 
 
-## Lets everyone eat until nobody can. Returns [ring, cell, id] for every bite.
-func settle() -> Array:
+## One bite for every seated nibbler that can reach its colour. Returns [cell, id] per bite.
+func step() -> Array:
 	var ev: Array = []
-	var ring := 0
-	while true:
-		var progress := false
-		for st: Dictionary in seats:
-			if st.n <= 0:
-				continue
-			var avail: Array = (open.get(st.c, {}) as Dictionary).keys()
-			if avail.is_empty():
-				continue
-			avail.sort()
-			var take := mini(st.n, avail.size())
-			for i in take:
-				_eat(avail[i])
-				ev.append([ring, avail[i], st.id])
-			st.n -= take
-			progress = true
-		seats = seats.filter(func(st: Dictionary) -> bool: return st.n > 0)
-		if not progress:
+	var done := false
+	for st: Dictionary in seats:
+		var avail: Dictionary = open.get(st.c, {})
+		if avail.is_empty():
+			continue
+		var cell := -1
+		for q: int in avail:
+			cell = q
 			break
-		ring += 1
+		_eat(cell)
+		st.n -= 1
+		ev.append([cell, st.id])
+		done = done or st.n <= 0
+	if done:
+		seats = seats.filter(func(st: Dictionary) -> bool: return st.n > 0)
 	return ev
 
 
+## Steps until nobody can bite. Returns [step, cell, id] for every bite.
+func settle() -> Array:
+	var ev: Array = []
+	var k := 0
+	while not seats.is_empty():
+		var one := step()
+		if one.is_empty():
+			break
+		for e: Array in one:
+			ev.append([k, e[0], e[1]])
+		k += 1
+	return ev
+
+
+func can_bite() -> bool:
+	for st: Dictionary in seats:
+		if not (open.get(st.c, {}) as Dictionary).is_empty():
+			return true
+	return false
+
+
+## Every seat waiting and nobody able to bite.
 func stuck() -> bool:
-	return left > 0 and seats.size() >= cap
+	return left > 0 and seats.size() >= cap and not can_bite()
 
 
 func _eat(c: int) -> void:

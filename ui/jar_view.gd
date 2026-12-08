@@ -21,6 +21,7 @@ var _quiet := 0.0
 var _inner := Rect2(0, 0, 100, 100)
 var _corner := 60.0
 var _last_clink := 0.0
+var _rest_g := Vector2.ZERO     # gravity when the marbles last settled
 
 
 func _ready() -> void:
@@ -106,6 +107,13 @@ func _process(dt: float) -> void:
 	if acc.length() > 3.0:
 		g = Vector2(acc.x, -acc.y).normalized() * 2400.0
 	_last_clink += dt
+	# Phones always report some tilt, so "quiet" means settled and the tilt hasn't moved.
+	if _quiet > 0.6:
+		if g.distance_to(_rest_g) < 220.0:
+			return
+		_quiet = 0.0
+	if not get_viewport_rect().intersects(get_global_rect()):
+		return
 	var moving := false
 	for m in _m:
 		if m.delay > 0.0:
@@ -118,6 +126,7 @@ func _process(dt: float) -> void:
 			moving = true
 			break
 	_quiet = 0.0 if moving else _quiet + dt
+	_rest_g = g
 	queue_redraw()
 	if _quiet > 0.6 and acc == Vector3.ZERO:
 		set_process(false)

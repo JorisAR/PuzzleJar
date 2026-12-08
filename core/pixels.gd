@@ -1,7 +1,7 @@
 class_name Pixels
 @warning_ignore_start("integer_division")
 ## Little pictures shared by Sticker Sheet and Nibble: a few hand-drawn treats, plus
-## generated critters (mirrored blobs) and swirls (posterized noise).
+## generated critters (lopsided blobs) and swirls (posterized noise).
 ##
 ## A picture is {w, h, idx: PackedInt32Array, colors: Array[Color], name}.
 ## idx is -1 for background, otherwise an index into colors.
@@ -163,13 +163,18 @@ static func critter(n: int, rng: RandomNumberGenerator) -> Dictionary:
 	on.resize(n * n)
 	for attempt in 40:
 		on.fill(0)
+		# Start from a mirror image, then let the right half drift: perfectly mirrored
+		# pictures give half the puzzle away.
 		var half := ceili(n / 2.0)
+		var drift := rng.randf_range(0.35, 0.6)
 		for y in n:
 			for x in half:
-				if rng.randf() < 0.56:
-					on[y * n + x] = 1
-					on[y * n + n - 1 - x] = 1
-		# one smoothing pass (a symmetric rule, so the mirror holds)
+				var v := 1 if rng.randf() < 0.56 else 0
+				on[y * n + x] = v
+				var m := n - 1 - x
+				if m != x:
+					on[y * n + m] = (1 if rng.randf() < 0.56 else 0) if rng.randf() < drift else v
+		# one smoothing pass
 		var sm := on.duplicate()
 		for y in n:
 			for x in n:
@@ -207,34 +212,53 @@ static func critter(n: int, rng: RandomNumberGenerator) -> Dictionary:
 			var rim := x == 0 or y == 0 or x == n - 1 or y == n - 1 \
 				or not on[i - 1] or not on[i + 1] or not on[i - n] or not on[i + n]
 			idx[i] = 1 if rim else 0
-	# eyes: a mirrored pair of holes in the upper half, where there's body around them
-	var best := -1
-	for y in range(1, maxi(2, n / 2)):
-		for x in range(1, n / 2 - (0 if n % 2 == 0 else 0)):
+	# eyes: two holes in the upper half with body all round them, not quite level
+	var spots: Array[int] = []
+	for y in range(1, maxi(2, n / 2 + 1)):
+		for x in range(1, n - 1):
 			var i := y * n + x
-			if on[i] and on[i - 1] and on[i + 1] and on[i - n] and on[i + n] and x != n - 1 - x:
-				best = i
-				break
-		if best >= 0:
-			break
-	if best >= 0:
-		for i: int in [best, (best / n) * n + n - 1 - best % n]:
+			if on[i] and on[i - 1] and on[i + 1] and on[i - n] and on[i + n]:
+				spots.append(i)
+	if not spots.is_empty():
+		var a: int = spots[rng.randi_range(0, mini(spots.size(), n) - 1)]
+		var eyes: Array[int] = [a]
+		var far := spots.filter(func(j: int) -> bool: return absi(j % n - a % n) >= 2 and absi(j / n - a / n) <= 1)
+		if not far.is_empty():
+			eyes.append(far[rng.randi_range(0, far.size() - 1)])
+		for i: int in eyes:
 			on[i] = 0
 			idx[i] = -2 # empty in the puzzle, painted ink on the sticker
 	return {"w": n, "h": n, "idx": idx, "colors": colors, "name": "Critter"}
 
 
-## Posterized smooth noise: `levels` colour bands with roughly equal areas.
+## Colour sets for swirls, outermost band first. Neighbouring bands differ in hue as
+## well as lightness, so a nibbler's colour is easy to find in the picture.
+const SWIRL_PALS: Array = [
+	["ffd166", "ff9f43", "f2545b", "c44b8a", "7b4fc9", "3a3f9e"],
+	["9be7d8", "3cc2b0", "2f9fd9", "4b6fe0", "6b4fd6", "2a2f6b"],
+	["d4ec7a", "7fd16b", "3faa6a", "ffb84d", "e8574d", "8a3b2e"],
+	["ffb3d1", "f27cb0", "c59bff", "8f7bff", "4fa3ff", "2a4f8f"],
+	["ffe08a", "ffb067", "ff7f7f", "e05a8a", "9b4fb0", "4a3a8f"],
+]
+
+
+## Posterized noise laid over rings, so the bands nest: the outer colours wrap the inner
+## ones and have to be eaten first. `levels` bands with roughly equal areas.
 static func swirl(w: int, h: int, levels: int, rng: RandomNumberGenerator) -> Dictionary:
 	var nz := FastNoiseLite.new()
 	nz.seed = rng.randi()
 	nz.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	nz.frequency = 2.2 / maxf(w, h)
-	nz.fractal_octaves = 2
+	nz.frequency = 1.7 / maxf(w, h)
+	nz.fractal_octaves = 1
+	var ctr := Vector2(w, h) * 0.5 + Vector2(rng.randf_range(-0.12, 0.12) * w, rng.randf_range(-0.12, 0.12) * h)
+	var wob := rng.randf_range(0.28, 0.42)
 	var vals := PackedFloat32Array()
 	for y in h:
 		for x in w:
-			vals.append(nz.get_noise_2d(x, y))
+			var p := Vector2(x + 0.5, y + 0.5)
+			var edge := minf(minf(p.x, w - p.x), minf(p.y, h - p.y)) / (minf(w, h) * 0.5)
+			var rad := 1.0 - clampf(p.distance_to(ctr) / (maxf(w, h) * 0.62), 0.0, 1.0)
+			vals.append(edge * 0.55 + rad * 0.45 + nz.get_noise_2d(x, y) * wob)
 	var sorted := vals.duplicate()
 	sorted.sort()
 	var cuts: Array[float] = []
@@ -246,15 +270,11 @@ static func swirl(w: int, h: int, levels: int, rng: RandomNumberGenerator) -> Di
 		while b < cuts.size() and v >= cuts[b]:
 			b += 1
 		idx.append(b)
-	var pool: Array[int] = [0, 1, 2, 3, 4, 5, 6, 7]
-	for i in range(pool.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var t := pool[i]
-		pool[i] = pool[j]
-		pool[j] = t
+	var pal: Array = SWIRL_PALS[rng.randi_range(0, SWIRL_PALS.size() - 1)]
 	var colors: Array[Color] = []
 	for k in levels:
-		colors.append(Pal.CANDY[pool[k]])
+		var at := roundi(k * (pal.size() - 1) / float(maxi(1, levels - 1))) if levels < pal.size() else k
+		colors.append(Color(pal[mini(at, pal.size() - 1)]))
 	return {"w": w, "h": h, "idx": idx, "colors": colors, "name": "Swirl"}
 
 

@@ -81,11 +81,15 @@ func _resume(s: Variant) -> void:
 	_head = _center(path.back())
 
 
+func _undo_stack() -> Variant:
+	return _history
+
+
 func _options() -> Array[Dictionary]:
 	return [
-		Rules.row("n", "Board size", ["Auto", "4", "5", "6", "7", "8"], [null, 4, 5, 6, 7, 8]),
-		Rules.row("wall_k", "Walls", ["Auto", "None", "Some", "Lots"], [null, 0.0, 0.8, 1.8]),
-		Rules.row("bead_k", "Beads", ["Few", "Auto", "Many"], [0.6, null, 1.8], 1),
+		Rules.row("n", "Board size", ["Auto", "4", "5", "6", "7", "8", "10"], [null, 4, 5, 6, 7, 8, 10]),
+		Rules.row("wall_k", "Walls", ["Auto", "None", "Some", "Lots", "Maze"], [null, 0.0, 0.8, 1.8, 3.2]),
+		Rules.row("bead_k", "Beads", ["Few", "Auto", "Many", "Fewest"], [0.6, null, 1.8, 0.25], 1),
 	]
 
 

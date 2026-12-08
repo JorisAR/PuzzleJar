@@ -64,6 +64,10 @@ func _resume(s: Variant) -> void:
 			order.append(i)
 
 
+func _undo_stack() -> Variant:
+	return _history
+
+
 func _layout_play() -> void:
 	canvas.position = Vector2.ZERO
 	canvas.size = play.size

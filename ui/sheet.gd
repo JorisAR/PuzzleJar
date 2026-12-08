@@ -56,6 +56,19 @@ func add_text(text: String) -> Label:
 	return l
 
 
+## A left-aligned paragraph that wraps; its height is measured up front.
+func add_para(text: String, bold := false, size := 25) -> Label:
+	var l := Ui.label(text, size, Pal.INK if bold else Pal.MUTED, bold)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var w := card.size.x - 80.0
+	var f: Font = Ui.BOLD if bold else Ui.REG
+	var h := f.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w, size).y
+	add_item(l, h + 4.0, 14)
+	return l
+
+
 func add_button(text: String, icon: String, fill: Color, fg: Color, cb: Callable, closes := true) -> JuicyButton:
 	var b := JuicyButton.make(text, icon, fill, fg)
 	b.font_size = 30

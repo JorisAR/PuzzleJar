@@ -21,6 +21,7 @@ var opts := {}               # id -> options for the next new puzzle (see Rules)
 var current := {}            # id -> [seed, diff, opts] of the puzzle on the table
 var marbles: Array = []      # game indices, in the order they were earned
 var jars_filled := 0
+var shelf: Array = []        # full jars, oldest first: {"m": game indices, "t": unix time filled}
 var sound := true
 var haptics := true
 var thumb := false           # bomb games: thumb controls instead of fling
@@ -51,6 +52,7 @@ func _ready() -> void:
 	aim_any = c.get_value("settings", "aim_any", false)
 	tables = c.get_value("progress", "tables", {})
 	best = c.get_value("progress", "best", {})
+	shelf = c.get_value("progress", "shelf", [])
 	# first-draft saves counted levels instead
 	var levels: Dictionary = c.get_value("progress", "levels", {})
 	for id: String in levels:
@@ -76,6 +78,7 @@ func flush() -> void:
 	c.set_value("settings", "aim_any", aim_any)
 	c.set_value("progress", "tables", tables)
 	c.set_value("progress", "best", best)
+	c.set_value("progress", "shelf", shelf)
 	c.save(PATH)
 
 
@@ -235,10 +238,46 @@ func _trim(list: Array) -> void:
 func shelve_if_full() -> bool:
 	if marbles.size() < JAR_CAP:
 		return false
+	_restock_shelf()
+	shelf.append({"m": marbles.slice(0, JAR_CAP), "t": int(Time.get_unix_time_from_system())})
 	marbles = marbles.slice(JAR_CAP)
 	jars_filled += 1
 	flush()
 	return true
+
+
+## Every jar, oldest first, with the one being filled last: {"m", "t", "full"}.
+func all_jars() -> Array:
+	_restock_shelf()
+	var out: Array = []
+	for j: Dictionary in shelf:
+		out.append({"m": j.m, "t": j.t, "full": true})
+	out.append({"m": marbles.slice(0, JAR_CAP), "t": 0, "full": false})
+	return out
+
+
+## Jars filled before the shelf kept their marbles: rebuild them from the history, in the
+## order puzzles were last opened. Close enough to how they were really earned.
+func _restock_shelf() -> void:
+	if shelf.size() >= jars_filled:
+		return
+	var earned: Array = []
+	for i in Games.LIST.size():
+		for row: Array in history(Games.LIST[i].id):
+			if row[H_SOLVED] > 0:
+				earned.append([row[H_OPENED], i])
+	earned.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var at := shelf.size() * JAR_CAP
+	while shelf.size() < jars_filled:
+		var m: Array = []
+		var t := 0
+		for k in JAR_CAP:
+			var e: Array = earned[at] if at < earned.size() else [t, 0 if earned.is_empty() else earned.back()[1]]
+			m.append(e[1])
+			t = maxi(t, int(e[0]))
+			at += 1
+		shelf.append({"m": m, "t": t})
+	flush()
 
 
 func buzz(ms := 12) -> void:
