@@ -106,6 +106,10 @@ func _art(r: Rect2) -> void:
 			_art_dig(c, u * 0.82)
 		"fuse_feud":
 			_art_feud(c, u * 0.82)
+		"ant_picnic":
+			_art_ants(c, u)
+		"jam_spread":
+			_art_spread(c, u)
 		"sticker_sheet":
 			_art_sticker(c, u)
 		"lunchbox":
@@ -270,6 +274,81 @@ func _art_feud(c: Vector2, u: float) -> void:
 		Art.circle(self, at - Vector2(u * 0.02, u * 0.022), u * 0.016, Color(1, 1, 1, 0.8))
 	else:
 		draw_arc(b, u * 0.28 * hit, 0, TAU, 36, Color(1.0, 0.9, 0.6, 1.0 - hit), u * 0.05 * (1.0 - hit) + 0.5, true)
+
+
+func _art_ants(c: Vector2, u: float) -> void:
+	var cs := u * 0.17
+	var o := c - Vector2(cs * 3.0, cs * 2.0)
+	Ui.rrect(self, Rect2(o - Vector2(cs, cs) * 0.15, Vector2(cs * 6.3, cs * 4.3)), Color.WHITE, cs * 0.3)
+	for y in 4:
+		for x in 6:
+			draw_rect(Rect2(o + Vector2(x, y) * cs, Vector2(cs, cs)), Color("ffd9d2") if (x + y) % 2 == 1 else Color.WHITE)
+	# cake
+	var cc := c + Vector2(cs * 1.2, cs * 0.9)
+	Ui.rrect(self, Rect2(cc - Vector2(cs * 0.8, cs * 0.3), Vector2(cs * 1.6, cs * 0.55)), Color("f8c8a0"), cs * 0.15)
+	draw_rect(Rect2(cc + Vector2(-cs * 0.8, -cs * 0.05), Vector2(cs * 1.6, cs * 0.08)), Color("ff8fb0"))
+	Art.ellipse(self, cc - Vector2(0, cs * 0.3), cs * 0.8, cs * 0.14, Color("fff4f8"))
+	Art.circle(self, cc - Vector2(0, cs * 0.36), cs * 0.1, Color("e8434f"))
+	# jam pot
+	var jp := c + Vector2(-cs * 2.0, -cs * 1.0)
+	Ui.rrect(self, Rect2(jp - Vector2(cs * 0.3, cs * 0.22), Vector2(cs * 0.6, cs * 0.52)), Color("ad1457"), cs * 0.15)
+	Art.ellipse(self, jp - Vector2(0, cs * 0.2), cs * 0.3, cs * 0.09, Color("e91e63"))
+	# a gummy shoves an ant towards the jam, over and over
+	var k := fposmod(_t * 0.5, 1.0)
+	var push := clampf((k - 0.3) / 0.3, 0.0, 1.0)
+	var gp := c + Vector2(cs * 0.2 - push * cs * 0.35, -cs * 0.55)
+	var ap := c + Vector2(-cs * 0.75 - push * cs * 1.0, -cs * 0.95 + push * 0.0)
+	if k > 0.6:
+		ap = jp
+	if k < 0.85:
+		var col := Color("3b2a2a")
+		for i in 3:
+			var at := ap + Vector2(cs * (0.1 - i * 0.15), 0)
+			draw_line(at, at + Vector2(0, cs * 0.25), col, maxf(1.5, cs * 0.05), true)
+			draw_line(at, at - Vector2(0, cs * 0.25), col, maxf(1.5, cs * 0.05), true)
+		Art.circle(self, ap + Vector2(cs * 0.3, 0), cs * 0.17, col)
+		Art.circle(self, ap, cs * 0.12, col)
+		Art.circle(self, ap - Vector2(cs * 0.28, 0), cs * 0.15, col)
+	else:
+		var q := (k - 0.85) / 0.15
+		for i in 6:
+			Art.circle(self, jp + Vector2.from_angle(i * TAU / 6.0) * cs * (0.2 + 0.4 * q), cs * 0.08 * (1.0 - q), Color("c2185b"))
+	MarchArt.bear(self, gp, cs * 0.42, Color("37c98b"))
+
+
+func _art_spread(c: Vector2, u: float) -> void:
+	var hs := u * 0.2
+	var cells: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(0, 1)]
+	var k := fposmod(_t * 0.4, 1.0)
+	for p in cells:
+		var at := c + Vector2(hs * sqrt(3.0) * (p.x + p.y * 0.5), hs * 1.5 * p.y)
+		var pts := PackedVector2Array()
+		for i in 6:
+			pts.append(at + Vector2.from_angle(PI / 6.0 + i * PI / 3.0) * hs * 1.08)
+		draw_colored_polygon(pts, Color("b9742f"))
+	for p in cells:
+		var at := c + Vector2(hs * sqrt(3.0) * (p.x + p.y * 0.5), hs * 1.5 * p.y)
+		var pts := PackedVector2Array()
+		for i in 6:
+			pts.append(at + Vector2.from_angle(PI / 6.0 + i * PI / 3.0) * hs * 0.94)
+		draw_colored_polygon(pts, Color("f1c98a"))
+		# blueberry around the edge; the strawberry drop in the middle turns its neighbours
+		var col := Color("5b5bd6")
+		var r := hs * 0.66
+		if p == Vector2i(0, 0):
+			r *= minf(1.0, k * 4.0)
+			col = Color("e8434f")
+		elif p.x + p.y == 0 and p.y != 0 or p == Vector2i(1, 0) or p == Vector2i(-1, 0):
+			var f := clampf((k - 0.3) * 4.0, 0.0, 1.0)
+			col = col.lerp(Color("e8434f"), f)
+			r *= 1.0 + 0.2 * sin(f * PI)
+		elif p == Vector2i(0, 1) or p == Vector2i(0, -1):
+			var f := clampf((k - 0.45) * 4.0, 0.0, 1.0)
+			col = col.lerp(Color("e8434f"), f)
+			r *= 1.0 + 0.2 * sin(f * PI)
+		if r > 1.0:
+			Art.circle(self, at, r, col)
+			Art.circle(self, at + Vector2(-r * 0.3, -r * 0.35), r * 0.2, Color(1, 1, 1, 0.5))
 
 
 func _art_loop(c: Vector2, u: float) -> void:

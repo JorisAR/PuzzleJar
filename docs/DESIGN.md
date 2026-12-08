@@ -37,6 +37,8 @@ tap it to shake it, tilt the phone to slosh it.
 | **Rungs** | Change one letter per rung, top word to bottom | Typed on an on-screen keyboard | Ladder is a shortest one; rungs given until only one ladder of common words fits |
 | **Word Thread** | One line through every square spells the words | One Thread's path, with word lengths as the clue | Built from a real full-board path |
 | **Packing List** | Fit every word into a criss-cross grid, no clues | Tap a word, then its spot | Exactly one way to fit them (letters written in where needed) |
+| **Ant Picnic** | Keep some cake until the last round | Every ant shows its next move; you shove them into jam, off the blanket or into each other | A beam search found a win; doing nothing loses; casual-bot win rate near the target |
+| **Jam Spread** | Out-jam the blueberry bot on a hex slice of toast | Jam must touch your own; touching enemy squares flip; honey counts double | Point-symmetric board; bot strength (search depth + slop) set by difficulty |
 
 Themes, names and art are our own; only genre-level mechanics are shared with other games.
 
@@ -152,6 +154,28 @@ Turn-based blobs versus robots on Hold Out's terrain. Last team standing wins; n
 - Bots (`feud_ai.gd`) solve throws for each foe, play them through `sim_shot` (the aim guide's own prediction)
   and score harm done minus harm taken. Difficulty sets hand shake, places considered, items, health and numbers.
 - Continue restores the battle from the last moment it was calm on your turn (terrain is zstd'd, 30-70 KB).
+
+### Ant Picnic (`games/ant_picnic`)
+
+Telegraphed-move tactics on a 6×8 picnic blanket: ants march on a two-square cake and show every move first.
+
+- Rules in `ant_sim.gd` (no drawing; the generator, solver, hint and scene all use it). A round: each gummy
+  walks up to `move` squares, then may shove one neighbouring ant a square away. Then ants act in order,
+  each doing what its arrow showed (step, or bite whatever is there). Shoved ants keep their arrow, so a
+  shove can turn a bite onto another ant. Jam and the blanket's edge kill; bumping into anything solid
+  costs both sides a health. Soldier ants (red, helmet) have two. New ants climb out of the marked holes.
+- `ant_gen.gd` builds candidates, throws away any where resting every turn wins, then keeps the one whose
+  casual-bot win rate (best of three random turns a round, judged after the ants move) is nearest the
+  target, as long as a beam search (`solve`) finds a winning line. The hint runs the same search from the
+  current board. Undo is per action; ending a turn is one step too.
+
+### Jam Spread (`games/jam_spread`)
+
+Strawberry (you) against a blueberry bot on hexagons. Drop jam on an empty square touching your own jam;
+every blueberry square touching it turns strawberry. A side with no move passes; when neither can move,
+the bigger total wins (honey squares count 2). `jam_board.gd` has the rules, the point-symmetric layout
+(holes and honey come in mirror pairs) and the bot: alpha-beta to `depth` plies on score difference plus a
+little mobility, with Gaussian slop on each root move. Undo takes back your move and the bot's reply.
 
 ### Sticker Sheet (`games/sticker_sheet`)
 
@@ -300,7 +324,7 @@ godot --headless --path . res://tools/harness.tscn -- feud
 godot --headless --path . res://tools/harness.tscn -- opts
 godot --headless --path . --resolution 720x1280 res://tools/harness.tscn -- edge
 godot --path . res://tools/harness.tscn -- play [game ids] [difficulty]
-godot --headless --path . res://tools/proto_check.tscn     # Sticker Sheet, Lunchbox, Nibble, Glow Hive generators
+godot --headless --path . res://tools/proto_check.tscn     # Sticker Sheet, Lunchbox, Nibble, Glow Hive, Ant Picnic, Jam Spread
 godot --headless --path . res://tools/word_check.tscn [-- seeds]   # word game generators + scene playthroughs
 godot --path . --resolution 720x1280 res://tools/word_check.tscn -- shots <dir>   # word game screenshots
 ```
@@ -313,3 +337,5 @@ godot --path . --resolution 720x1280 res://tools/word_check.tscn -- shots <dir> 
 4. More flavours: merge, word bites, gravity blocks.
 5. Jam Roll: more maps (desk, garden), critters worth chasing.
 6. Shipping: web and Android exports, store icons, haptics tuning on real devices.
+7. Lunch Line (Tactics): a lane card battler against a bot. Snacks played into three lunch-tray lanes
+   fight what's across from them; win two lanes.

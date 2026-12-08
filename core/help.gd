@@ -16,6 +16,16 @@ Light flows out from the glowing source along connected paths. Tap a tile to giv
 	"sugar_loop": "Goal: empty every jar or seal it.\n\nTap a jar to drop its top run of candy onto the belt. Candy rides round and drops into the first jar it passes that is empty or has its own colour on top. Four of a colour seal a jar.\n\nIf the belt is full and nothing on it has a jar to go to, it jams.",
 	"clack": "Goal: make the goal marble.\n\nDrag back and let go to fling a marble up the tray. Two marbles with the same number fuse into the next one up.\n\nShots that fuse nothing add stones. A marble left below the line costs a heart; run out of hearts and it's over.",
 	"fuse_feud": "Goal: be the last team standing.\n\nEach turn, one of your blobs gets up to 3 hops and one item. Hops and throws are both drag back and let go. Before moving you can tap another of your blobs to use it instead.\n\nA blob pops when it runs out of health or lands in lava. Crates drop in every other round.",
+	"ant_picnic": "Goal: keep some cake until the last round is over.
+
+Every ant shows what it will do next: an arrow is a step, red jaws are a bite. Tap a gummy, tap a square to walk there, then tap an ant next to it to shove it one square. Ants die in jam, off the blanket, or when shoved into something solid (which hurts what they hit, too). Soldier ants take two hits.
+
+When your gummies are done, tap End turn and the ants go in order. New ants climb out of the holes along the top.",
+	"jam_spread": "Goal: end with more jam on the toast than the blueberry bot.
+
+Take turns dropping a blob of jam on an empty square touching your own jam. Every blueberry square touching your new blob turns strawberry (and the bot does the same to you). Golden honey squares count double.
+
+If one of you can't move, the other keeps going. When nobody can, the bigger total wins.",
 	"gummy_march": "Goal: get your gummy bears past the big boss fruit at the end.\n\nDrag to steer. Your bears shoot their own flavour, and only fruit of that flavour really pops. Walk through a flavour gate to change flavour, or a number gate to change how many bears you have.\n\nFruit that reaches you eats bears.",
 	"jam_stand": "Goal: serve enough customers before closing time.\n\nWalk over things to use them: bushes give fruit, a machine's left pad takes ingredients, its right pad gives what it made, and the counter serves the queue. Stand on coins to build machines, and on bells to hire helpers.\n\nToo many customers walking out ends the day.",
 	"sticker_sheet": "Goal: fill in the hidden picture.\n\nThe numbers by each row and column are the runs of filled squares in that line, in order. 3 1 means three filled, a gap, then one filled.\n\nDrag along a line to fill. Switch to Cross to mark squares you know are empty.",

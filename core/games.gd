@@ -45,12 +45,16 @@ const LIST: Array[Dictionary] = [
 		"color": Color("e05a8a"), "bg": Color("fdeef3"), "scene": "res://games/words/word_thread.tscn"},
 	{"id": "packing_list", "code": "PL", "gen": 1, "title": "Packing List", "tag": "Every word has its spot",
 		"color": Color("b07d3a"), "bg": Color("f8f1e6"), "scene": "res://games/words/packing_list.tscn"},
+	{"id": "ant_picnic", "code": "AP", "gen": 1, "title": "Ant Picnic", "tag": "Shove the ants off the blanket",
+		"color": Color("c8553d"), "bg": Color("fbf0e6"), "scene": "res://games/ant_picnic/ant_picnic.tscn"},
+	{"id": "jam_spread", "code": "SP", "gen": 1, "title": "Jam Spread", "tag": "Strawberry versus blueberry, on toast",
+		"color": Color("c2345a"), "bg": Color("fdeef0"), "scene": "res://games/jam_spread/jam_spread.tscn"},
 ]
 
 const HOME: Array = [
 	["Puzzles", ["lilypad", "sugar_loop", "one_thread", "glow_jars", "glow_hive", "sweet_line", "sticker_sheet", "lunchbox", "nibble"]],
 	["Words", ["fade_words", "tumblers", "rungs", "word_thread", "packing_list"]],
-	["Tactics", ["fuse_feud"]],
+	["Tactics", ["fuse_feud", "ant_picnic", "jam_spread"]],
 	["Arcade", ["gummy_march", "jam_stand", "clack", "hold_out", "dig_out", "jam_roll"]],
 ]
 

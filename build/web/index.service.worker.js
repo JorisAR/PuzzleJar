@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1796751011|3144259';
+const CACHE_VERSION = '1796754875|4033116';
 /** @type {string} */
 const CACHE_PREFIX = 'PuzzleJar-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;

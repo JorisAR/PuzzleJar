@@ -1,6 +1,6 @@
 extends Node
 @warning_ignore_start("integer_division")
-## Headless generator checks for Sticker Sheet, Lunchbox, Nibble and Glow Hive.
+## Headless generator checks for Sticker Sheet, Lunchbox, Nibble, Glow Hive, Ant Picnic and Jam Spread.
 ## godot --headless --path . res://tools/proto_check.tscn
 
 var fails := 0
@@ -91,9 +91,48 @@ func _ready() -> void:
 				ends += glow._bits(x)
 			check(ends == 2 * (dm.x * dm.y - 1), "hive d%d not a tree" % d)
 		print("d%d  nono %dms givens~%.1f | lunch %dms pieces~%.1f | nibble %dms nibblers~%.1f" % [d, ms1, giv / 6.0, ms2, pcs / 6.0, ms3, nb / 6.0])
+	await _tactics()
 	await _play_all()
 	print("PROTO %s" % ("OK" if fails == 0 else "FAILED (%d)" % fails))
 	get_tree().quit(0 if fails == 0 else 1)
+
+
+## Ant Picnic: the stored plan wins, sitting still doesn't, and seeds repeat.
+## Jam Spread: boards are mirror-symmetric and bot-against-bot games finish.
+func _tactics() -> void:
+	for d in [1, 3, 5, 7, 9, 10]:
+		var t0 := Time.get_ticks_msec()
+		var rate := 0.0
+		for sd in 3:
+			var g: Dictionary = await AntGen.make(d, Puzzle.rng("ant_picnic", d, sd), {}, null)
+			var s: AntSim = (g.sim as AntSim).clone()
+			for turn: Array in g.plan:
+				for st: Array in turn:
+					s.do_step(st[0], st[1], st[2])
+				s.end_turn()
+			check(s.won(), "ant d%d s%d plan doesn't win" % [d, sd])
+			if d >= 3:
+				check(not AntGen.idle_wins(g.sim), "ant d%d s%d wins by resting" % [d, sd])
+			var g2: Dictionary = await AntGen.make(d, Puzzle.rng("ant_picnic", d, sd), {}, null)
+			check((g2.sim as AntSim).to_data().hash() == (g.sim as AntSim).to_data().hash(), "ant not repeatable")
+			rate += float(g.rate)
+		var ms1 := (Time.get_ticks_msec() - t0) / 6
+		t0 = Time.get_ticks_msec()
+		for sd in 3:
+			var p := JamBoard.params(d)
+			var r := Puzzle.rng("jam_spread", d, sd)
+			var b := JamBoard.layout(p, r)
+			for i in b.cells.size():
+				var m := b.index_of(-b.cells[i])
+				check(m >= 0 and b.val[m] == b.val[i] and b.own[m] == [0, 2, 1][b.own[i]], "jam d%d not symmetric" % d)
+			var side := b.turn
+			var n := 0
+			while side != 0 and n < 200:
+				b.play(await b.best(side, 1, 1.0, r, null), side)
+				side = b.next_turn(side)
+				n += 1
+			check(b.done() and b.moves(1).is_empty(), "jam d%d game didn't end" % d)
+		print("d%d  ants %dms casual~%.2f | jam %dms/game" % [d, ms1, rate / 3.0, (Time.get_ticks_msec() - t0) / 3])
 
 
 ## Solve one board of each new game through the real scene, the way a player would end up.
