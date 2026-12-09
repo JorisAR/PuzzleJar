@@ -6,6 +6,8 @@ var busy := false
 var _bg: ColorRect
 var _host: Control
 var _wipe: Wipe
+var _drawn := 0
+var _drawn_at := 0
 
 
 class Wipe:
@@ -23,6 +25,8 @@ class Wipe:
 
 
 func _ready() -> void:
+	get_window().window_input.connect(func(_e: InputEvent) -> void: Fx.poke())
+	Fx.poke()
 	_bg = ColorRect.new()
 	_bg.color = Pal.BG
 	_bg.mouse_filter = MOUSE_FILTER_IGNORE
@@ -51,6 +55,7 @@ func _show(s: Control, bg: Color) -> void:
 	s.set_anchors_preset(PRESET_TOP_LEFT)
 	s.size = size # so _ready can lay out and start its entrance straight away
 	_host.add_child(s)
+	Fx.poke()
 	s.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_bg.color = bg
 
@@ -104,6 +109,19 @@ func _transition(to: Control, color: Color, bg: Color, from: Vector2) -> void:
 	await t2.finished
 	_wipe.r = 0.0
 	busy = false
+
+
+## Nothing has been drawn for a while and nobody is touching: tick slowly. Input pokes Fx,
+## so the next touch is back to full speed within one slow tick.
+func _process(_dt: float) -> void:
+	var f := Engine.get_frames_drawn()
+	if f != _drawn:
+		_drawn = f
+		_drawn_at = Time.get_ticks_msec()
+	var still := Time.get_ticks_msec() - _drawn_at > 150
+	var fps := 20 if still and not Fx.lively() else 60
+	if Engine.max_fps != fps:
+		Engine.max_fps = fps
 
 
 func _notification(what: int) -> void:

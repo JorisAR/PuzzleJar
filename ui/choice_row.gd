@@ -58,8 +58,16 @@ func _tap(c: int) -> void:
 
 
 func _process(dt: float) -> void:
-	_vis = lerpf(_vis, choice, Fx.damp(20.0, dt))
-	_pop = lerpf(_pop, 0.0, Fx.damp(9.0, dt))
+	var v := lerpf(_vis, choice, Fx.damp(20.0, dt))
+	var p := lerpf(_pop, 0.0, Fx.damp(9.0, dt))
+	if Fx.near(v, choice):
+		v = choice
+	if p < 0.002:
+		p = 0.0
+	if v == _vis and p == _pop:
+		return
+	_vis = v
+	_pop = p
 	queue_redraw()
 
 

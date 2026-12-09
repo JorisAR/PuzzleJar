@@ -62,7 +62,12 @@ func _pop_to(to: float) -> void:
 
 
 func _process(dt: float) -> void:
-	_vis = lerpf(_vis, value, Fx.damp(22.0, dt))
+	var v := lerpf(_vis, value, Fx.damp(22.0, dt))
+	if Fx.near(v, value):
+		v = value
+	if v == _vis and not (_tw and _tw.is_running()):
+		return
+	_vis = v
 	queue_redraw()
 
 

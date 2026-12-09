@@ -102,6 +102,8 @@ class Busy:
 	var t := 0.0
 
 	func _process(dt: float) -> void:
+		if not visible:
+			return
 		t += dt
 		modulate.a = clampf((t - 0.25) * 5.0, 0.0, 1.0) # only if it actually takes a moment
 		queue_redraw()
@@ -285,6 +287,7 @@ func load_puzzle(p_seed: int, p_diff: int, p_opts := -1) -> void:
 	_show_hints()
 	over = false
 	_generating = false
+	Fx.poke() # a fresh board animates in even if generating took a while
 	if not _queued.is_empty():
 		var q := _queued
 		_queued = []
@@ -467,6 +470,7 @@ func win(delay := 0.9, line := "") -> void:
 	if over:
 		return
 	over = true
+	Fx.poke()
 	won.emit()
 	var secs := maxi(1, roundi(elapsed))
 	var row := Save.find(info.id, seed_value, diff, opts)
@@ -513,6 +517,7 @@ func lose(title: String, line: String, can_undo := false) -> void:
 	if over:
 		return
 	over = true
+	Fx.poke()
 	Save.tables.erase(info.id) # Continue starts this one over
 	Sfx.play("bad")
 	Save.buzz(40)

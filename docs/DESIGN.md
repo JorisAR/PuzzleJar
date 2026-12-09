@@ -316,6 +316,13 @@ tools/harness      dev-only: generator checks, scripted playthroughs, screenshot
 `_undo_stack`, call `win()` / `lose()`, append one entry to `core/games.gd` (LIST and HOME), a card drawing in
 `ui/game_card.gd` and a help text in `core/help.gd`.
 
+**Battery:** the app runs in low-processor mode, so a frame is only drawn when something changed.
+Don't `queue_redraw()` every frame unconditionally: wrap it in `Fx.lively(busy)`, where `busy` is true
+while something moves on its own (a sim running, pieces flying, a bot thinking). Ambient touches
+(blinks, pulses, bobbing) then play for `Fx.IDLE_SECS` after the last touch and hold still after that.
+When nothing is drawn, main.gd also drops the loop to 20 ticks a second. A property you set every frame
+counts as a change even when the value is the same (`SubViewport.render_target_update_mode` did).
+
 **Testing** (`godot` = the 4.7 binary):
 
 ```

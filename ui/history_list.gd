@@ -46,8 +46,12 @@ func _gui_input(e: InputEvent) -> void:
 		queue_redraw()
 
 
-func _process(_dt: float) -> void:
-	queue_redraw()
+func _ready() -> void:
+	# Only the visible rows are drawn, so redraw when the list scrolls.
+	var sc := get_parent() as ScrollContainer
+	if sc:
+		sc.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: queue_redraw())
+		sc.resized.connect(queue_redraw)
 
 
 func _draw() -> void:

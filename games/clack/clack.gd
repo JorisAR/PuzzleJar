@@ -351,7 +351,8 @@ func _process(dt: float) -> void:
 		elif b.kind == 2:
 			b.p.y -= 60.0 * dt
 	bits = bits.filter(func(b: Bit) -> bool: return b.t < b.life)
-	_stage.queue_redraw()
+	if Fx.lively(rolling or not bits.is_empty() or _shake > 0.3):
+		_stage.queue_redraw()
 
 
 static func roll(v: Vector2, dt: float) -> Vector2:

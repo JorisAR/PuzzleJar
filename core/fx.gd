@@ -2,6 +2,33 @@ class_name Fx
 ## The motion vocabulary. Everything animated goes through a handful of verbs
 ## so the whole app moves the same way.
 
+## Ambient animation (blinks, bobbing, pulses) only redraws for this long after the
+## last touch. The app runs in low-processor mode, so a still screen costs nothing.
+const IDLE_SECS := 6.0
+
+static var _poked_msec := 0
+
+
+## Called on every input event (main.gd) and when a screen opens.
+static func poke() -> void:
+	_poked_msec = Time.get_ticks_msec()
+
+
+## True while it's worth redrawing: something is `busy` moving, or the player touched the
+## screen in the last few seconds.
+static func lively(busy := false) -> bool:
+	return busy or Time.get_ticks_msec() - _poked_msec < IDLE_SECS * 1000.0
+
+
+## True once `a` has caught up with `b` (for damped chasing), to stop redrawing.
+static func near(a: float, b: float, eps := 0.002) -> bool:
+	return absf(a - b) < eps
+
+
+## Phones and browsers: draw 3D at lower resolution and multisampling to save battery.
+static func lean() -> bool:
+	return OS.has_feature("mobile") or OS.has_feature("web")
+
 
 static func d(t: float) -> float:
 	return t * 0.35 if Save.calm else t

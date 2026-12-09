@@ -199,9 +199,10 @@ func _process(dt: float) -> void:
 	if sim.rows * CELL < _view_h:
 		want = -(_view_h - sim.rows * CELL) * 0.5
 	cam_y = want if cam_y > 1e8 else lerpf(cam_y, want, Fx.damp(6.0, dt))
-	_world.queue_redraw()
-	_hud.queue_redraw()
-	_top.queue_redraw()
+	if Fx.lively((running and not over) or not bits.is_empty()):
+		_world.queue_redraw()
+		_hud.queue_redraw()
+		_top.queue_redraw()
 
 
 func _events() -> void:

@@ -262,11 +262,15 @@ func _process(dt: float) -> void:
 		return
 	if not over and not paused and not _thinking and not _ending and b.turn == JamBoard.BOT:
 		_bot()
+	var counting := false
 	for side: int in [1, 2]:
 		var want := b.score(side)
-		if _shown[side] != want and fmod(_t, 0.05) < dt:
-			_shown[side] += signi(want - _shown[side])
-	board.queue_redraw()
+		if _shown[side] != want:
+			counting = true
+			if fmod(_t, 0.05) < dt:
+				_shown[side] += signi(want - _shown[side])
+	if Fx.lively(counting or _thinking or b.turn == JamBoard.BOT):
+		board.queue_redraw()
 
 
 func _hex(c: Vector2, r: float) -> PackedVector2Array:

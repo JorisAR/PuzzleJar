@@ -421,6 +421,9 @@ func _process(dt: float) -> void:
 			phase = SETTLE
 			_busy_t = 0.0
 			_quiet = -0.6
+	# The player's turn, left alone: everything has settled, so stop drawing until a touch.
+	if not Fx.lively(phase != READY or side != 0 or auto or warp > 1):
+		return
 	_hitstop = maxf(0.0, _hitstop - dt)
 	_acc += dt * (0.06 if _hitstop > 0.0 and warp == 1 else 1.0) * warp
 	var n := 0

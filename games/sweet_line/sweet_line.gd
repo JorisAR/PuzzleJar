@@ -426,7 +426,8 @@ func _process(dt: float) -> void:
 	loose = loose.filter(func(c: Candy) -> bool: return c.mode != GONE)
 	if not over:
 		_check_jam()
-	stage.queue_redraw()
+	if Fx.lively(loose.any(func(c: Candy) -> bool: return c.mode != ON_BELT)):
+		stage.queue_redraw()
 
 
 func _try_box(c: Candy) -> void:

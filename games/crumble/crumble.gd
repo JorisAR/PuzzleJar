@@ -440,6 +440,8 @@ func _process(dt: float) -> void:
 	super(dt)
 	if field == null or paused:
 		return
+	if not Fx.lively((_running and not _ended) or bot != Vector2.ZERO): # waiting for the first move, or long over
+		return
 	var t0 := Time.get_ticks_usec()
 	dt = minf(dt, 0.05)
 	_real += dt

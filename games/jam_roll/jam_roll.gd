@@ -92,7 +92,7 @@ func _setup() -> void:
 func _build_world() -> void:
 	_vp = SubViewport.new()
 	_vp.own_world_3d = true
-	_vp.msaa_3d = Viewport.MSAA_4X
+	_vp.msaa_3d = Viewport.MSAA_2X if Fx.lean() else Viewport.MSAA_4X
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(_vp)
 	_tex.texture = _vp.get_texture()
@@ -263,7 +263,7 @@ func _layout_play() -> void:
 	Ui.place(_tex, Rect2(Vector2.ZERO, size))
 	Ui.place(_hud, Rect2(Vector2.ZERO, size))
 	var s := get_viewport().get_screen_transform().get_scale().x
-	var px := Vector2i((size * clampf(s, 0.75, 2.0)).min(Vector2(2048, 2048)))
+	var px := Vector2i((size * clampf(s, 0.75, 1.0 if Fx.lean() else 2.0)).min(Vector2(2048, 2048)))
 	_vp.size = px.max(Vector2i(16, 16))
 	Ui.place(_bar, Rect2(column.position - Vector2(10, 10), Vector2(column.size.x + 20, 218)))
 	_cam.keep_aspect = Camera3D.KEEP_WIDTH if size.y > size.x else Camera3D.KEEP_HEIGHT
@@ -298,7 +298,13 @@ func _read_steer() -> Vector2:
 
 func _process(dt: float) -> void:
 	super(dt)
-	if paused:
+	# Under a sheet, or left alone before the start or after the end, the world holds still
+	# and the 3D view stops rendering.
+	var awake := not paused and Fx.lively((running and not over) or _bot != Vector2.ZERO)
+	var mode := SubViewport.UPDATE_ALWAYS if awake else SubViewport.UPDATE_DISABLED
+	if _vp.render_target_update_mode != mode: # setting it at all counts as a change and forces a frame
+		_vp.render_target_update_mode = mode
+	if not awake:
 		return
 	dt = minf(dt, 0.04)
 	_steer = Vector2.ZERO if over or _done else _read_steer()

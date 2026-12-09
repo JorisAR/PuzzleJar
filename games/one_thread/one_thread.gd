@@ -284,7 +284,8 @@ func _process(dt: float) -> void:
 	for i in _fill.size():
 		_fill[i] = lerpf(_fill[i], 1.0 if on.has(i) else 0.0, Fx.damp(14.0, dt))
 	_head = _head.lerp(_center(path.back()), Fx.damp(26.0, dt))
-	board.queue_redraw()
+	if Fx.lively():
+		board.queue_redraw()
 
 
 func _col(i: int) -> Color:

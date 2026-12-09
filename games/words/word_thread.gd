@@ -278,7 +278,8 @@ func _process(dt: float) -> void:
 	if _wave >= 0.0:
 		_wave += dt
 	_head = _head.lerp(_center(path.back()), Fx.damp(26.0, dt))
-	canvas.queue_redraw()
+	if Fx.lively():
+		canvas.queue_redraw()
 
 
 func _draw_board(ci: Control) -> void:

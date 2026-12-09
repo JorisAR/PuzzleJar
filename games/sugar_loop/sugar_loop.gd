@@ -520,7 +520,10 @@ func _process(dt: float) -> void:
 					_land(c)
 	if not over:
 		_check_jam()
-	stage.queue_redraw()
+	# Candies just riding the belt can freeze on screen when nobody's looking; anything
+	# flying in or out of a jar is drawn.
+	if Fx.lively(loose.any(func(c: Candy) -> bool: return c.mode != BELT)):
+		stage.queue_redraw()
 
 
 ## Hop onto a free belt position close enough to the mouth that no other jar gets skipped.

@@ -324,7 +324,8 @@ func _process(dt: float) -> void:
 	for id: int in _flash.keys():
 		_flash[id] = maxf(0.0, float(_flash[id]) - dt * 2.5)
 	_poofs = _poofs.filter(func(p: Array) -> bool: return _t - float(p[1]) < 0.5)
-	board.queue_redraw()
+	if Fx.lively(not _poofs.is_empty()):
+		board.queue_redraw()
 
 
 func _cc(p: Vector2) -> Vector2:

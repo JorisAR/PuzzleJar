@@ -202,7 +202,8 @@ func _process(dt: float) -> void:
 			_off[c] = lerpf(_off[c], spin[c], Fx.damp(16.0, dt))
 	for r in R:
 		_row_glow[r] = lerpf(_row_glow[r], 0.0, Fx.damp(3.0, dt))
-	canvas.queue_redraw()
+	if Fx.lively():
+		canvas.queue_redraw()
 
 
 func _draw_board(ci: Control) -> void:

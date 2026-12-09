@@ -47,7 +47,8 @@ class Tile:
 	func _process(dt: float) -> void:
 		if is_lamp and lit > 0.02:
 			t += dt
-			queue_redraw()
+			if Fx.lively():
+				queue_redraw()
 		else:
 			set_process(false)
 

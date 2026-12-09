@@ -91,8 +91,10 @@ class Muncher:
 
 	func _process(dt: float) -> void:
 		t += dt
+		var chewing := chew > 0.0
 		chew = maxf(0.0, chew - dt * 3.0)
-		queue_redraw()
+		if Fx.lively(chewing):
+			queue_redraw()
 
 	func _draw() -> void:
 		Muncher.paint(self, size * 0.5, size.x * 0.42, col, n, chew, t)
@@ -443,10 +445,12 @@ func _process(dt: float) -> void:
 			_celebrate()
 	if not pic.crumbs.is_empty():
 		pic.crumbs = pic.crumbs.filter(func(cr: Array) -> bool: return _clock - float(cr[2]) < 0.3)
-	if _clock - _last_bite < 0.4 or not pic.crumbs.is_empty():
+	var eating := _clock - _last_bite < 0.4 or not pic.crumbs.is_empty()
+	if eating:
 		pic.queue_redraw()
-	for ln in lane_nodes:
-		ln.queue_redraw()
+	if Fx.lively(eating):
+		for ln in lane_nodes:
+			ln.queue_redraw()
 
 
 func _celebrate() -> void:

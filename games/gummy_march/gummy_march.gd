@@ -268,7 +268,8 @@ func _process(dt: float) -> void:
 	sx = lerpf(sx, tx, Fx.damp(16.0, dt))
 	if running and not over:
 		_step(dt)
-	_stage.queue_redraw()
+	if Fx.lively((running and not over) or not bits.is_empty()):
+		_stage.queue_redraw()
 
 
 func _step(dt: float) -> void:

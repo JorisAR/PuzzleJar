@@ -42,7 +42,8 @@ func _process(dt: float) -> void:
 	if _seen < 1.0 / 30.0:
 		return
 	_seen = 0.0
-	if banner or get_viewport_rect().intersects(get_global_rect()):
+	# Past a few seconds without a touch the pictures hold still, so an idle home page draws nothing.
+	if Fx.lively() and (banner or get_viewport_rect().intersects(get_global_rect())):
 		queue_redraw()
 
 

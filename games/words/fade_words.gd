@@ -299,7 +299,8 @@ func _process(dt: float) -> void:
 		_flash[t] = lerpf(_flash[t], 0.0, Fx.damp(2.5, dt))
 	for i: int in _chip_pop:
 		_chip_pop[i] = lerpf(_chip_pop[i], 1.0, Fx.damp(10.0, dt))
-	canvas.queue_redraw()
+	if Fx.lively():
+		canvas.queue_redraw()
 
 
 func _draw_board(ci: Control) -> void:

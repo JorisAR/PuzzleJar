@@ -322,7 +322,8 @@ func _process(dt: float) -> void:
 	_time += dt
 	for k: Vector2i in _pop.keys():
 		_pop[k] = lerpf(_pop[k], 1.0, Fx.damp(12.0, dt))
-	canvas.queue_redraw()
+	if Fx.lively():
+		canvas.queue_redraw()
 
 
 func _draw_board(ci: Control) -> void:
