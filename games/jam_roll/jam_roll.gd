@@ -298,9 +298,8 @@ func _read_steer() -> Vector2:
 
 func _process(dt: float) -> void:
 	super(dt)
-	# Under a sheet, or left alone before the start or after the end, the world holds still
-	# and the 3D view stops rendering.
-	var awake := not paused and Fx.lively((running and not over) or _bot != Vector2.ZERO)
+	# Under a sheet the world holds still and the 3D view stops rendering.
+	var awake := not paused
 	var mode := SubViewport.UPDATE_ALWAYS if awake else SubViewport.UPDATE_DISABLED
 	if _vp.render_target_update_mode != mode: # setting it at all counts as a change and forces a frame
 		_vp.render_target_update_mode = mode
