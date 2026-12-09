@@ -29,6 +29,7 @@ tap it to shake it, tilt the phone to slosh it.
 | **One Thread** | One line through every square, beads in order | Walls at some difficulties | At least one solution (built from a real full-board path) |
 | **Glow Jars** | Turn tiles until every firefly jar is lit | Light visibly flows outward | Solvable, no loops (built from a spanning tree) |
 | **Glow Hive** | Glow Jars on hexagons (6 turns per tile) | Same scene, `hex` when the id is `glow_hive` | Same spanning-tree guarantee |
+| **Spark Works** | Turn tiles to light every bulb; powered magnets flip their switches | A relay chain that clicks along; trap magnets must stay off; live loose ends spark; spare tiles | Exactly one working machine from Medium up, and every answer needs the whole relay chain (solver-checked) |
 | **Sticker Sheet** | Nonogram: clues count filled runs | Solving peels off a coloured sticker | Exactly one answer, reachable by line logic alone (cells given away where it sticks) |
 | **Lunchbox** | Pack every snack into the box, no gaps | Drag to move, tap to turn; spare snacks and sauce cups later | Solvable with turns only (the box is cut into the pieces) |
 | **Nibble** | Send nibblers to eat the picture from the outside in | Few seats; a nibbler sits until it's eaten its fill, one bite at a time | Sending lane fronts in the generator's order (waiting for the eating to stop) always clears it |
@@ -59,6 +60,35 @@ Themes, names and art are our own; only genre-level mechanics are shared with ot
 - Up to 10 jars sit inside a closed rectangle belt. More jars use a snake: lanes of up to 6 jars with
   U-turns, and the open end dives into a tunnel that comes back out at the start (dotted trail, candies
   hidden while underground). This keeps 16+ jars on a phone screen. Generator `gen` is 2.
+
+### Spark Works (`games/spark_works`)
+
+Glow Jars' turning tiles, wired into a relay machine. Rules and generator in `spark_board.gd`, scene in
+`spark_works.gd`.
+
+- **Parts:** wires and switches turn; the battery, bulbs and magnets are bolted down (one end each,
+  except the battery). Power passes where two tile ends meet.
+- **Relays:** a magnet with power flips every switch of its colour. Plain switches close; ringed ones
+  open. Colours also get a glyph.
+- **Run from rest:** after every turn the machine restarts with all magnets off and runs in ticks
+  (power spreads, magnets that got power flip their switches, again) until it settles. Changes animate
+  at the tick they settle, so a finished relay chain clicks along one stage at a time. If it never
+  settles (a magnet cutting its own power) those magnets buzz and it can't be solved.
+- **Solved:** settled, every bulb lit, no sparks. A spark is a live end that meets nothing; dead tiles
+  may point anywhere, so not every tile is part of the answer (unlike Glow Jars).
+- **What's different from Glow Jars:** spare tiles that look like the real ones, bolted-down parts,
+  trap magnets whose socket faces the machine but must stay unpowered (their ringed switch sits on the
+  way to some bulbs), decoy switches, and the live/dead sealing rule.
+- **Generator:** grows the machine from the battery stage by stage (stage k's magnet hangs off stage k;
+  its switch opens the way into stage k+1), turns dead ends into bulbs, adds traps, fills the rest with
+  spare tiles drawn from the machine's own shapes, scrambles. Then a solver (tries every set of magnets,
+  grows the live part tile by tile, prunes on reachability) must finish within 60k nodes and find only
+  machines with exactly the intended magnets on; from Medium up there must be just one. Cramped boards
+  drop a trap, then a relay, after 30 failed tries. ~0.3 s worst case at Fiendish on desktop.
+- Not proven: how hard it feels to a person. Difficulty is size, relay depth, traps, spare tiles and
+  decoy switches; the solver's node count (12 at Gentle to ~850 at Fiendish) is only a rough guide.
+- Hint: sets the wrong machine tile nearest the battery and pins it.
+- `spark_check` (below): generator stats, solver agreement, repeatability, and hint-only playthroughs.
 
 ### Clack
 
@@ -334,6 +364,8 @@ godot --headless --path . --resolution 720x1280 res://tools/harness.tscn -- edge
 godot --path . res://tools/harness.tscn -- play [game ids] [difficulty]
 godot --headless --path . res://tools/proto_check.tscn     # Sticker Sheet, Lunchbox, Nibble, Glow Hive, Ant Picnic, Jam Spread
 godot --headless --path . res://tools/word_check.tscn [-- seeds]   # word game generators + scene playthroughs
+godot --headless --resolution 720x1280 --path . res://tools/spark_check.tscn   # Spark Works
+godot --path . --resolution 720x1280 res://tools/spark_check.tscn -- shots <dir>   # Spark Works screenshots
 godot --path . --resolution 720x1280 res://tools/word_check.tscn -- shots <dir>   # word game screenshots
 ```
 

@@ -11,6 +11,13 @@ const TEXT := {
 
 Light flows out from the glowing source along connected paths. Tap a tile to give it a quarter turn. Every board has an answer, with no loops.",
 	"glow_hive": "Goal: light every firefly jar.\n\nLight flows out from the glowing source along connected paths. Tap a hexagon to turn it (six ways round).",
+	"spark_works": "Goal: light every bulb, with no sparks.
+
+Power runs from the battery along wire ends that meet. Tap a tile to turn it. The battery, bulbs and magnets are bolted down.
+
+A magnet with power flips every switch of its colour: plain switches close and let power through, switches with a white ring open and cut it. Some magnets must stay off.
+
+A live wire end that meets nothing sparks. Dead wires can point anywhere, and not every tile is needed. The machine runs again from rest after every turn.",
 	"hold_out": "Goal: survive the bomb storm until the clock runs out.\n\nDrag back from your blob and let go to fling it. You get one more fling in the air, and you can cling to walls. Bump bombs to kick them away.\n\nTerrain blocks blasts. When the sky laser or nuke comes, the SAFE / HIDE tag tells you if you're covered.",
 	"dig_out": "Goal: reach the buried jar before time runs out.\n\nYou can't dig, but bombs can. Lure them down so their blasts open a way, past the metal shelves.\n\nDrag back from your blob and let go to fling it. You get one more fling in the air, and you can cling to walls.",
 	"sugar_loop": "Goal: empty every jar or seal it.\n\nTap a jar to drop its top run of candy onto the belt. Candy rides round and drops into the first jar it passes that is empty or has its own colour on top. Four of a colour seal a jar.\n\nIf the belt is full and nothing on it has a jar to go to, it jams.",

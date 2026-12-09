@@ -119,6 +119,8 @@ func _art(r: Rect2) -> void:
 			_art_nibble(c, u)
 		"glow_hive":
 			_art_hive(c, u)
+		"spark_works":
+			_art_spark(c, u)
 		"fade_words":
 			_art_fade(c, u)
 		"tumblers":
@@ -426,6 +428,39 @@ func _art_glow(c: Vector2, u: float) -> void:
 		var lit := clampf(sin(_t * 1.1 + i * 1.4) * 1.4 + 0.6, 0.0, 1.0)
 		draw_line(Vector2(x, c.y + u * 0.4), Vector2(x, c.y + u * 0.2), Color("4a4690").lerp(Color("ffc94d"), lit), u * 0.06, true)
 		Art.firefly_jar(self, Vector2(x, c.y + u * 0.02), u * 0.165, lit, _t + i)
+
+
+func _art_spark(c: Vector2, u: float) -> void:
+	# battery -> magnet; the magnet pulls its switch shut and the bulb comes on
+	var k := fposmod(_t * 0.45, 1.0)
+	var mag := clampf((k - 0.15) * 8.0, 0.0, 1.0) * clampf((0.9 - k) * 12.0, 0.0, 1.0)
+	var shut := clampf((k - 0.32) * 8.0, 0.0, 1.0) * clampf((0.9 - k) * 12.0, 0.0, 1.0)
+	var live := Color("8ff4ff")
+	var copper := Color("a8714a")
+	var y0 := c.y - u * 0.16
+	var y1 := c.y + u * 0.26
+	var bx := c.x - u * 0.62
+	var lw := u * 0.045
+	# top loop: battery to magnet
+	draw_line(Vector2(bx, y0), Vector2(c.x + u * 0.1, y0), copper.lerp(live, mag), lw, true)
+	# bottom run: battery to switch to bulb
+	draw_line(Vector2(bx, y0), Vector2(bx, y1), live, lw, true)
+	draw_line(Vector2(bx, y1), Vector2(c.x - u * 0.12, y1), live, lw, true)
+	draw_line(Vector2(c.x + u * 0.12, y1), Vector2(c.x + u * 0.5, y1), copper.lerp(live, shut), lw, true)
+	Ui.rrect(self, Rect2(bx - u * 0.1, y0 - u * 0.15, u * 0.2, u * 0.3), Color("ffc53d"), u * 0.04)
+	Ui.rrect(self, Rect2(bx - u * 0.1, y0 - u * 0.15, u * 0.2, u * 0.1), Color("f0506a"), u * 0.04)
+	var cc := Pal.CANDY[0]
+	Ui.rrect(self, Rect2(c.x + u * 0.1, y0 - u * 0.12, u * 0.24, u * 0.24), cc.darkened(0.5).lerp(cc, mag), u * 0.05)
+	Art.glyph(self, Vector2(c.x + u * 0.22, y0), u * 0.16, 0, Color(1, 1, 1, 0.8))
+	var a := Vector2(c.x - u * 0.12, y1)
+	var tip := a + Vector2(u * 0.24, 0).rotated(-0.8 * (1.0 - shut))
+	draw_line(a, tip, Color.WHITE, u * 0.035, true)
+	Art.circle(self, a, u * 0.05, cc)
+	var bulb := Vector2(c.x + u * 0.5, y1 - u * 0.12)
+	if shut > 0.01:
+		for i in 3:
+			Art.circle(self, bulb, u * (0.14 + i * 0.05), Color(1.0, 0.85, 0.4, 0.1 * shut))
+	Art.circle(self, bulb, u * 0.11, Color("24434b").lerp(Color("fff1b8"), shut))
 
 
 func _art_sticker(c: Vector2, u: float) -> void:
