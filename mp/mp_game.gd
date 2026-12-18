@@ -9,6 +9,7 @@ var title := ""
 var blurb := ""
 var min_players := 2
 var max_players := 2
+var accent := Pal.BRAND               ## tile colour in the lobby
 var default_players := 2             ## seats shown filled in a new lobby; the rest start "off"
 var bot_delay := Vector2(0.6, 1.1)   ## seconds a bot "thinks" before moving
 
@@ -50,3 +51,13 @@ func seat_color(seat: int) -> Color:
 
 func make_view() -> MpView:
 	return null
+
+
+## "2 players" / "2-4 players"
+func players_text() -> String:
+	return "%d players" % min_players if min_players == max_players else "%d-%d players" % [min_players, max_players]
+
+
+## The game's picture, drawn in a square of side `s` centred on `c`. Same flat style for every game.
+func draw_icon(_ci: CanvasItem, _c: Vector2, _s: float) -> void:
+	pass

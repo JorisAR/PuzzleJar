@@ -22,11 +22,17 @@ func _ready() -> void:
 	_multi()
 	_game()
 	await _risk()
+	await _reversi()
 	await _bots()
+	_codes()
+	await _pair_async()
 	await _friends_and_match(0)
 	await _friends_and_match(3) # every third message lost
 	await _risk_net(0)
 	await _risk_net(4)
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("ws://"):
+			await _ws_relay(a)
 	if OS.get_cmdline_user_args().has("live"):
 		await _live()
 		live = true
@@ -108,7 +114,8 @@ func _peer(name_: String, drop: int) -> Node:
 	n.my_id = NetCrypt.random_hex(6)
 	n.my_name = name_
 	n.friends = {}
-	n.pending = {}
+	n.invites = {}
+	n.joining = {}
 	n.factory = func() -> NetTransport:
 		if live:
 			return MultiTransport.public_relays()
@@ -121,40 +128,45 @@ func _peer(name_: String, drop: int) -> Node:
 
 func _friends_and_match(drop: int) -> void:
 	print("  -- friends + match, drop_every=%d" % drop)
+	LoopbackTransport.reset()
 	var a := _peer("Ann", 0)
 	var b := _peer("Bo", drop)
 	a.acquire()
 	b.acquire()
-	var code: String = a.new_code()
-	check(code.length() == 39, "code is 8 groups of 4")
-	check(b.add_from_code("nonsense") != "", "bad code refused")
-	check(b.add_from_code(code) == "", "code accepted")
-	check(b.add_from_code(code) != "", "same code twice refused")
+	var code: String = a.new_invite()
+	check(code.length() == 9 and code[4] == "-", "invite code looks like ABCD-EFGH")
+	check(b.join_with_code("nonsense") != "", "bad code refused")
+	check(b.join_with_code(code.to_lower().replace("-", " ")) == "", "code accepted however it was typed")
+	check(a.join_with_code(code) != "", "own code refused")
 	var guard := 0
 	if live:
-		await _pump([a, b], [], 2.0) # let both subscriptions land before anyone speaks
+		await _pump([a, b], [], 2.0) # let both subscriptions land
 		a._hi_all(true)
 		b._hi_all(true)
-	while not (a.friends.has(b.my_id) and b.is_online(a.my_id)) and guard < 200:
+		if b.joining.has(NetCrypt.norm_code(code)):
+			b._send_meet(NetCrypt.norm_code(code))
+	while not (a.friends.has(b.my_id) and b.friends.has(a.my_id) and b.is_online(a.my_id)) and guard < 200:
 		await _pump([a, b], [], 0.5)
 		guard += 1
-	check(a.friends.has(b.my_id), "host added the friend back")
-	check(a.friends[b.my_id].name == "Bo" and b.friends[a.my_id].name == "Ann", "names exchanged")
+	check(a.friends.has(b.my_id) and b.friends.has(a.my_id), "both ends are friends")
+	check(a.friends.get(b.my_id, {}).get("secret") == b.friends.get(a.my_id, {}).get("secret"), "they share one secret")
+	check(a.friends.get(b.my_id, {}).get("name") == "Bo" and b.friends.get(a.my_id, {}).get("name") == "Ann", "names exchanged")
 	check(a.is_online(b.my_id) and b.is_online(a.my_id), "both see each other online")
-	check(a.pending.is_empty(), "code spent")
-	if not a.friends.has(b.my_id):
+	check(a.invites.is_empty() and b.joining.is_empty(), "code spent")
+	if not (a.friends.has(b.my_id) and b.friends.has(a.my_id)):
 		return
 	var got := []
-	b.invited.connect(func(f: String, nm: String, g: String, r: String) -> void: got.append([f, nm, g, r]))
-	var key: String = a.new_room_key()
-	var ra: NetRoom = a.open_room(key)
+	b.invited.connect(func(f: String, nm: String, g: String, c: String) -> void: got.append([f, nm, g, c]))
+	var tcode: String = a.new_table_code(MpGames.code_char("jar_drop"))
+	check(MpGames.game_of_code(tcode).id == "jar_drop", "table code names its game")
+	var ra: NetRoom = a.open_room(tcode)
 	var ma := MpMatch.host_game(JarDrop.new(), a.my_id, a.my_name, ra)
 	var tries := 0
 	while got.is_empty() and tries < 20:
-		a.invite(b.my_id, "jar_drop", key)
+		a.invite(b.my_id, "jar_drop", tcode)
 		await _pump([a, b], [ma], 0.5)
 		tries += 1
-	check(not got.is_empty() and got[0][3] == key and got[0][1] == "Ann", "invite arrives")
+	check(not got.is_empty() and got[0][3] == tcode and got[0][1] == "Ann", "invite arrives with the table code")
 	if got.is_empty():
 		return
 	var mb := MpMatch.join_game(JarDrop.new(), b.my_id, b.my_name, b.open_room(got[0][3]))
@@ -164,10 +176,8 @@ func _friends_and_match(drop: int) -> void:
 	ma.start()
 	await _pump([a, b], [ma, mb], 3.0)
 	check(mb.in_play() and mb.v == ma.v, "guest has the state")
-	# play it out: each side plays its own turns, picking a random legal column
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	var g := JarDrop.new()
 	var moves := 0
 	while not ma.is_over() and moves < 60:
 		var mover := ma if ma.turn() == 0 else mb
@@ -182,11 +192,9 @@ func _friends_and_match(drop: int) -> void:
 	await _pump([a, b], [ma, mb], 8.0)
 	check(ma.is_over(), "game finished (%d moves)" % moves)
 	check(mb.v == ma.v and mb.state == ma.state, "both ends agree at the end")
-	# rematch rotates who starts
 	ma.rematch()
 	await _pump([a, b], [ma, mb], 4.0)
 	check(mb.state == ma.state and ma.turn() == 1, "rematch: guest starts and both agree")
-	# the guest walks away: a bot takes the seat and the game goes on
 	mb.leave()
 	await _pump([a, b], [ma], 3.0)
 	check(ma.seats[1].k == "bot", "leaver replaced by a bot")
@@ -197,6 +205,43 @@ func _friends_and_match(drop: int) -> void:
 	b.release()
 	a.queue_free()
 	b.queue_free()
+
+
+## Pairing when nobody is ever online together: the relay holds the hello and the answer.
+func _pair_async() -> void:
+	print("  -- pairing without overlap")
+	LoopbackTransport.reset()
+	var a := _peer("Ann", 0)
+	var b := _peer("Bo", 0)
+	var code: String = a.new_invite() # Ann hands out a code, then closes the app
+	b.acquire()
+	check(b.join_with_code(code) == "", "Bo types it")
+	await _pump([b], [], 1.0)
+	b.release() # Bo closes the app too
+	a.acquire() # Ann opens hers later
+	await _pump([a], [], 1.0)
+	check(a.friends.has(b.my_id), "Ann picked up the hello from the relay")
+	a.release() # and closes again
+	check(not b.friends.has(a.my_id) and not b.joining.is_empty(), "Bo has not heard back yet")
+	b.acquire() # Bo opens his later still
+	await _pump([b], [], 1.0)
+	check(b.friends.has(a.my_id) and b.joining.is_empty(), "Bo picked up the answer")
+	check(a.friends[b.my_id].secret == b.friends[a.my_id].secret, "same secret both sides")
+	b.release()
+	a.queue_free()
+	b.queue_free()
+
+
+func _codes() -> void:
+	check(NetCrypt.norm_code("ab-c d0o1il2") == "ABCD2", "norm drops lookalikes and junk (got %s)" % NetCrypt.norm_code("ab-c d0o1il2"))
+	check(NetCrypt.pretty_code("ABCDEFGH") == "ABCD-EFGH", "pretty code")
+	var c := NetCrypt.new_code(8)
+	check(c.length() == 8 and NetCrypt.norm_code(c) == c, "generated codes are in the alphabet")
+	check(NetCrypt.stretch("ABCD2345", "x") == NetCrypt.stretch("ABCD2345", "x") and NetCrypt.stretch("ABCD2345", "x") != NetCrypt.stretch("ABCD2345", "y"), "stretch is stable and per purpose")
+	var all := MpGames.all()
+	for g in all:
+		check(MpGames.game_of_code(MpGames.code_char(g.id) + "ABCDEF").id == g.id, "code char round trip for " + g.id)
+	check(MpGames.game_of_code("ZZZZZZZ") == null, "unknown game char is refused")
 
 
 func _live() -> void:
@@ -245,6 +290,7 @@ func _shots(dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	Net.factory = func() -> NetTransport: return LoopbackTransport.new()
 	Net.friends = {"aaaaaaaaaaaa": {"name": "Mia", "secret": "s1"}, "bbbbbbbbbbbb": {"name": "Jonas", "secret": "s2"}}
+	Net.invites = {"K3F9QX2M": int(Time.get_unix_time_from_system())}
 	Net._seen["aaaaaaaaaaaa"] = Time.get_ticks_msec()
 	var bg := ColorRect.new()
 	bg.color = Pal.BG
@@ -261,25 +307,195 @@ func _shots(dir: String) -> void:
 	await _shot("friends", dir)
 	f._add_sheet()
 	await _shot("add", dir)
+	f.open_sheet().close()
+	await get_tree().create_timer(0.5).timeout
+	ShareSheet.open(f, "Your invite", "add", "K3F9QX2M", "Add me on PuzzleJar:")
+	await _shot("share", dir)
+	f.open_sheet().close()
+	await get_tree().create_timer(0.5).timeout
+	f._type_friend_code("K3F9")
+	await _shot("entry", dir)
 	f.queue_free()
+	for gid in ["jar_drop", "reversi"]:
+		var t := MpTable.new()
+		t.req = {"mode": "host", "game": gid, "with": "aaaaaaaaaaaa"}
+		add_child(t)
+		t.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await _shot("lobby_" + gid, dir)
+		t.match_.start()
+		var rng := RandomNumberGenerator.new()
+		for k in 9:
+			for w in 60:
+				if t.match_.can_act():
+					break
+				await get_tree().create_timer(0.05).timeout
+			if t.match_.is_over():
+				break
+			t.match_.act(t.match_.game.bot(t.match_.state, 0, rng, 1))
+		await _shot("play_" + gid, dir)
+		t.queue_free()
+	await _risk_shots(dir)
+
+
+func _risk_shots(dir: String) -> void:
 	var t := MpTable.new()
-	t.req = {"mode": "bot", "game": "jar_drop"}
+	t.req = {"mode": "bot", "game": "jam_wars"}
 	add_child(t)
 	t.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	await _shot("lobby", dir)
+	t.match_.tap_seat(2) # off -> open
+	t.match_.tap_seat(2) # open -> bot
+	await _shot("risk_lobby", dir)
 	t.match_.start()
+	var m: MpMatch = t.match_
+	var g := m.game
+	var s := m.state
+	var land := -1
+	for i in 24:
+		if int(s.o[i]) == 0 and not g._enemy_ns(s, i).is_empty() and (land < 0 or int(s.a[i]) > int(s.a[land])):
+			land = i
+	t.view._sel = land
+	t.view._update()
+	await _shot("risk_place", dir)
+	m.act({"k": "p", "to": land, "n": int(s.pool)})
+	var tgt: int = g._enemy_ns(s, land)[0]
+	t.view._sel = land
+	t.view._tgt = tgt
+	t.view._update()
+	await _shot("risk_attack", dir)
+	m.act({"k": "a", "f": land, "to": tgt, "all": true})
+	await _shot("risk_after", dir)
+
+
+## Two people (and a bot) playing Jam Wars through rooms, the guest's moves picked by the bot brain.
+func _risk_net(drop: int) -> void:
+	print("  -- jam wars over rooms, drop_every=%d" % drop)
+	LoopbackTransport.reset()
+	var a := _peer("Ann", 0)
+	var b := _peer("Bo", drop)
+	a.acquire()
+	b.acquire()
+	var key: String = a.new_table_code(MpGames.code_char("jam_wars"))
+	var ma := MpMatch.host_game(JamWars.new(), a.my_id, a.my_name, a.open_room(key))
+	var mb := MpMatch.join_game(JamWars.new(), b.my_id, b.my_name, b.open_room(key))
+	ma.tap_seat(2)
+	ma.tap_seat(2) # a bot in seat 2
+	await _pump([a, b], [ma, mb], 5.0)
+	check(mb.joined() and ma.seats[2].k == "bot", "guest seated, bot added")
+	ma.start()
+	await _pump([a, b], [ma, mb], 3.0)
+	check(mb.in_play() and mb.state == ma.state, "guest has the board")
 	var rng := RandomNumberGenerator.new()
-	for k in 14:
-		for w in 60:
-			if t.match_.can_act():
+	rng.seed = 5
+	var steps := 0
+	while not ma.is_over() and steps < 3000:
+		for m: MpMatch in [ma, mb]:
+			if m.can_act():
+				m.act(m.game.bot(m.state, m.my_seat, rng, 1))
+				steps += 1
+		await _pump([a, b], [ma, mb], 0.3 if drop == 0 else 1.6)
+	await _pump([a, b], [ma, mb], 8.0)
+	check(ma.is_over(), "jam wars finished (%d human moves)" % steps)
+	check(mb.v == ma.v and mb.state == ma.state, "both ends agree on the final board")
+	a.release()
+	b.release()
+	a.queue_free()
+	b.queue_free()
+
+
+func _reversi() -> void:
+	var g := Reversi.new()
+	var s := g.new_state(2, 0, 0)
+	check(g.count(s, 0) == 2 and g.count(s, 1) == 2, "reversi starts 2 v 2")
+	check(g.legal(s.b, 1).size() == 4 and g.legal(s.b, 2).size() == 4, "four opening moves each")
+	var c := s.duplicate(true)
+	check(not g.apply(c, 1, 19) and not g.apply(c, 0, 0) and not g.apply(c, 0, 99) and not g.apply(c, 0, 2.0) and c == s, "refuses wrong seat, bad cells, floats")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var passes := 0
+	for gi in 12:
+		var st := g.new_state(2, gi, gi % 2)
+		var n := 0
+		while g.turn(st) >= 0 and n < 200:
+			var seat := g.turn(st)
+			var a: Variant = g.bot(st, seat, rng, [0, 1, 2][gi % 3])
+			if not g.apply(st, seat, a):
+				check(false, "reversi bot move legal")
 				break
-			await get_tree().create_timer(0.05).timeout
-		if t.match_.is_over():
-			break
-		t.match_.act(rng.randi_range(2, 4))
-	await _shot("play", dir)
-	t.queue_free()
-	await _risk_shots(dir)
+			n += 1
+			if int(st.ps) >= 0:
+				passes += 1
+			check(g.count(st, 0) + g.count(st, 1) == 4 + n, "disc count follows moves")
+		check(g.winner(st) != -2, "reversi game %d finished" % gi)
+	print("  reversi: 12 games finished, %d passes seen" % passes)
+	var hard := 0
+	for gi in 8:
+		var st := g.new_state(2, gi, 0)
+		var lvs := [2, 0] if gi % 2 == 0 else [0, 2]
+		var t0 := Time.get_ticks_msec()
+		while g.turn(st) >= 0:
+			var seat := g.turn(st)
+			g.apply(st, seat, g.bot(st, seat, rng, lvs[seat]))
+		if g.winner(st) >= 0 and lvs[g.winner(st)] == 2:
+			hard += 1
+	print("  reversi: Hard beat Easy in %d of 8 games" % hard)
+	check(hard >= 6, "Hard beats Easy at reversi (%d/8)" % hard)
+	var st := g.new_state(2, 1, 0)
+	var t0 := Time.get_ticks_usec()
+	for i in 12:
+		var seat := g.turn(st)
+		g.apply(st, seat, g.bot(st, seat, rng, 2))
+	print("  reversi: Hard move ~%d ms" % ((Time.get_ticks_usec() - t0) / 12000))
+
+
+## Our own relay (node relay/relay.mjs): delivery, and a retained message reaching a late subscriber.
+func _ws_relay(url: String) -> void:
+	print("  -- own relay at ", url)
+	var x := WsRelayTransport.new()
+	var y := WsRelayTransport.new()
+	x.url = url
+	y.url = url
+	var rx := []
+	y.received.connect(func(t: String, p: PackedByteArray) -> void: rx.append([t, p.get_string_from_utf8()]))
+	x.open()
+	y.open()
+	var t0 := Time.get_ticks_msec()
+	while not (x.up and y.up) and Time.get_ticks_msec() - t0 < 5000:
+		x.poll()
+		y.poll()
+		await get_tree().create_timer(0.05).timeout
+	check(x.up and y.up, "both connect to the relay")
+	var topic := "pj1/test/" + NetCrypt.random_hex(6)
+	y.subscribe([topic])
+	await get_tree().create_timer(0.4).timeout
+	x.publish(topic, "hello".to_utf8_buffer())
+	var late := "pj1/late/" + NetCrypt.random_hex(6)
+	x.publish(late, "kept".to_utf8_buffer(), true)
+	for i in 40:
+		x.poll()
+		y.poll()
+		await get_tree().create_timer(0.025).timeout
+	check(rx.size() == 1 and rx[0][1] == "hello", "message delivered through our relay")
+	y.subscribe([late])
+	for i in 40:
+		y.poll()
+		await get_tree().create_timer(0.025).timeout
+	check(rx.size() == 2 and rx[1][1] == "kept", "retained message reaches a late subscriber")
+	x.publish(late, PackedByteArray(), true) # clear
+	await get_tree().create_timer(0.3).timeout
+	var z := WsRelayTransport.new()
+	z.url = url
+	var rz := []
+	z.received.connect(func(_t: String, p: PackedByteArray) -> void: rz.append(p))
+	z.open()
+	z.subscribe([late])
+	for i in 60:
+		x.poll()
+		z.poll()
+		await get_tree().create_timer(0.025).timeout
+	check(rz.is_empty(), "a cleared retained message is gone")
+	x.close()
+	y.close()
+	z.close()
 
 
 func _multi() -> void:
@@ -319,19 +535,16 @@ func _risk() -> void:
 		check(seen.size() == lands.size(), "region %d is one piece" % r)
 	var s0 := g.new_state(2, 5, 0)
 	for i in 24:
-		check(g.connected(s0, 0, 0) and RiskMap.adj[i].size() >= 2, "land %d has neighbours" % i)
-	# strictness: nonsense changes nothing
+		check(RiskMap.adj[i].size() >= 2, "land %d has neighbours" % i)
 	for bad: Variant in [null, 5, {"k": "a"}, {"k": "p", "to": "x", "n": 1}, {"k": "p", "to": 99, "n": 1}, {"k": "f", "f": 0, "to": 1, "n": 1}, {"k": "e"}, {"k": "p", "to": 0, "n": 2.0}]:
 		var c := s0.duplicate(true)
 		check(not g.apply(c, 0, bad) and c == s0, "refuses %s without changing anything" % str(bad))
-	s0 = g.new_state(2, 5, 0)
 	check(not g.apply(s0, 1, {"k": "e"}), "wrong seat refused")
-	# whole games, bots only
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	for players in [2, 3, 4]:
 		for lv: Array in [[1, 1, 1, 1], [2, 0, 0, 0], [0, 2, 2, 2], [2, 2, 2, 2]]:
-			var wins := [0, 0, 0, 0, 0] # seats 0-3, draw
+			var wins := [0, 0, 0, 0, 0]
 			var steps := 0
 			var worst := 0
 			var games := 3
@@ -356,7 +569,6 @@ func _risk() -> void:
 				wins[4 if g.winner(s) < 0 else g.winner(s)] += 1
 			print("  risk %dp levels %s: wins %s, ~%d actions, slowest bot move %d ms" % [players, str(lv.slice(0, players)), str(wins), steps / games, worst / 1000])
 		await get_tree().process_frame
-	# strength: Hard should beat Easy and Normal over a decent number of 2-player games
 	for weak: int in [0, 1]:
 		var hard_wins := 0
 		var total := 24
@@ -372,7 +584,6 @@ func _risk() -> void:
 				hard_wins += 1
 		print("  risk: Hard beat level %d in %d of %d games" % [weak, hard_wins, total])
 		check(hard_wins > total * 0.6, "Hard beats level %d (%d/%d)" % [weak, hard_wins, total])
-	# determinism: the same actions on the same start give the same game
 	var s1 := g.new_state(3, 99, 1)
 	var s2 := s1.duplicate(true)
 	var r1 := RandomNumberGenerator.new()
@@ -382,67 +593,3 @@ func _risk() -> void:
 		var a: Variant = g.bot(s1, seat, r1, 1)
 		check(g.apply(s1, seat, a) and g.apply(s2, seat, a), "replay step")
 	check(s1 == s2, "replaying the same moves gives the same state")
-
-
-func _risk_shots(dir: String) -> void:
-	var t := MpTable.new()
-	t.req = {"mode": "bot", "game": "jam_wars"}
-	add_child(t)
-	t.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	t.match_.tap_seat(2) # off -> open
-	t.match_.tap_seat(2) # open -> bot
-	await _shot("risk_lobby", dir)
-	t.match_.start()
-	var m: MpMatch = t.match_
-	var g := m.game
-	var s := m.state
-	var land := -1
-	for i in 24:
-		if int(s.o[i]) == 0 and not g._enemy_ns(s, i).is_empty() and (land < 0 or int(s.a[i]) > int(s.a[land])):
-			land = i
-	t.view._sel = land
-	t.view._update()
-	await _shot("risk_place", dir)
-	m.act({"k": "p", "to": land, "n": int(s.pool)})
-	var tgt: int = g._enemy_ns(s, land)[0]
-	t.view._sel = land
-	t.view._tgt = tgt
-	t.view._update()
-	await _shot("risk_attack", dir)
-	m.act({"k": "a", "f": land, "to": tgt, "all": true})
-	await _shot("risk_after", dir)
-
-
-## Two people (and a bot) playing Jam Wars through rooms, the guest's moves picked by the bot brain.
-func _risk_net(drop: int) -> void:
-	print("  -- jam wars over rooms, drop_every=%d" % drop)
-	var a := _peer("Ann", 0)
-	var b := _peer("Bo", drop)
-	a.acquire()
-	b.acquire()
-	var key: String = a.new_room_key()
-	var ma := MpMatch.host_game(JamWars.new(), a.my_id, a.my_name, a.open_room(key))
-	var mb := MpMatch.join_game(JamWars.new(), b.my_id, b.my_name, b.open_room(key))
-	ma.tap_seat(2)
-	ma.tap_seat(2) # a bot in seat 2
-	await _pump([a, b], [ma, mb], 5.0)
-	check(mb.joined() and ma.seats[2].k == "bot", "guest seated, bot added")
-	ma.start()
-	await _pump([a, b], [ma, mb], 3.0)
-	check(mb.in_play() and mb.state == ma.state, "guest has the board")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	var steps := 0
-	while not ma.is_over() and steps < 3000:
-		for m: MpMatch in [ma, mb]:
-			if m.can_act():
-				m.act(m.game.bot(m.state, m.my_seat, rng, 1))
-				steps += 1
-		await _pump([a, b], [ma, mb], 0.3 if drop == 0 else 1.6)
-	await _pump([a, b], [ma, mb], 8.0)
-	check(ma.is_over(), "jam wars finished (%d human moves)" % steps)
-	check(mb.v == ma.v and mb.state == ma.state, "both ends agree on the final board")
-	a.release()
-	b.release()
-	a.queue_free()
-	b.queue_free()

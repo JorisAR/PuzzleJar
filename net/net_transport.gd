@@ -26,8 +26,10 @@ func unsubscribe(_topics: Array) -> void:
 	pass
 
 
+## `retain`: the relay keeps the last message on the topic for whoever subscribes later (an empty payload
+## with retain clears it). That is what lets two people pair without being online at the same moment.
 ## false when it could not even be tried (no connection right now).
-func publish(_topic: String, _payload: PackedByteArray) -> bool:
+func publish(_topic: String, _payload: PackedByteArray, _retain := false) -> bool:
 	return false
 
 

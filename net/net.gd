@@ -1,28 +1,36 @@
 extends Node
 ## Autoload "Net": who I am, who my friends are, who is online, and private rooms. Runs on whatever
-## NetTransport `factory` makes (several public MQTT relays at once by default). Nothing connects until a screen calls
-## `acquire()`, and it disconnects when the last one calls `release()`.
+## NetTransport `factory` makes (several public MQTT relays at once by default). Nothing connects until a
+## screen calls `acquire()`, and it disconnects when the last one calls `release()`.
 ##
-## Friends share one secret each; the channel topic and the encryption key both come from it. An invite code is
-## my id plus a fresh secret. The friend pastes it, says hi on that channel, and I (listening while the code is
-## out) add them back. Both of us have to be online once, then never again.
+## Pairing: "Add friend" makes an 8 character code and listens on a topic derived from it. The other person
+## types it (or opens the link); they send a sealed hello, retained on the relay, carrying a fresh strong
+## secret. I pick it up whenever I next look, store them, and answer on a second retained topic. So neither of
+## us has to be online at the same moment. The secret then keys the friend channel (presence, invites).
+## Tables: a 7 character code (first character = the game) is all anyone needs to join one.
 
 signal changed ## status, friends or presence moved
-signal invited(from_id: String, from_name: String, game: String, room: String)
+signal friend_added(id: String)
+signal invited(from_id: String, from_name: String, game: String, code: String)
 
 const PATH := "user://friends.cfg"
 const HI_EVERY := 20.0
 const SEEN_FOR := 55000
+const KEEP_SECS := 48 * 3600
+const SITE := "https://jorisar.github.io/PuzzleJar/"
 
 var my_id := ""
 var my_name := ""
 var friends := {}    # id -> {name, secret}
-var pending := {}    # secret -> true: invite codes I handed out and am listening on
+var invites := {}    # code -> unix time: codes I handed out and am listening on
+var joining := {}    # code -> {s: secret, t: unix time}: codes I typed, waiting for the answer
 var factory: Callable = func() -> NetTransport: return MultiTransport.public_relays()
 var tr: NetTransport
+var link := {}       # a link we were opened with: {add: code} or {join: code}
 var _refs := 0
 var _seen := {}      # id -> msec last heard
-var _chan := {}      # topic -> secret
+var _topics := {}    # topic -> {t: "f"|"req"|"ack", v: secret or code}
+var _keys := {}      # code -> stretched key (the slow part, done once)
 var _rooms := {}     # topic -> NetRoom
 var _hi_in := 0.0
 
@@ -33,13 +41,22 @@ func _ready() -> void:
 		my_id = c.get_value("me", "id", "")
 		my_name = c.get_value("me", "name", "")
 		friends = c.get_value("friends", "list", {})
-		pending = c.get_value("friends", "pending", {})
+		invites = c.get_value("friends", "invites", {})
+		joining = c.get_value("friends", "joining", {})
 	if my_id == "":
 		my_id = NetCrypt.random_hex(6)
 	if my_name == "":
 		my_name = "Player%d" % (randi() % 900 + 100)
+	var now := int(Time.get_unix_time_from_system())
+	for code: String in invites.keys():
+		if now - int(invites[code]) > KEEP_SECS:
+			invites.erase(code)
+	for code: String in joining.keys():
+		if now - int(joining[code].t) > KEEP_SECS:
+			joining.erase(code)
 	_save()
 	set_process(false)
+	_read_link()
 
 
 func _save() -> void:
@@ -49,7 +66,8 @@ func _save() -> void:
 	c.set_value("me", "id", my_id)
 	c.set_value("me", "name", my_name)
 	c.set_value("friends", "list", friends)
-	c.set_value("friends", "pending", pending)
+	c.set_value("friends", "invites", invites)
+	c.set_value("friends", "joining", joining)
 	c.save(PATH)
 
 
@@ -61,6 +79,55 @@ func set_name_to(n: String) -> void:
 	_save()
 	_hi_all(false)
 	changed.emit()
+
+
+# --- links and sharing --------------------------------------------------------------
+
+## The web build can be opened with #add=CODE or #join=CODE. Read it once, then tidy the address bar.
+func _read_link() -> void:
+	if not OS.has_feature("web"):
+		return
+	var h := str(JavaScriptBridge.eval("window.location.hash"))
+	for kind in ["add", "join"]:
+		if h.begins_with("#%s=" % kind):
+			var code := NetCrypt.norm_code(h.substr(kind.length() + 2))
+			if code != "":
+				link = {kind: code}
+	if not link.is_empty():
+		JavaScriptBridge.eval("history.replaceState(null, '', location.pathname + location.search)")
+
+
+func take_link() -> Dictionary:
+	var l := link
+	link = {}
+	return l
+
+
+func link_for(kind: String, code: String) -> String:
+	return "%s#%s=%s" % [SITE, kind, code]
+
+
+func copy_text(t: String) -> void:
+	DisplayServer.clipboard_set(t)
+
+
+## The phone's own share sheet where there is one (web on phones); false when the caller should offer
+## other ways.
+func native_share(text: String, url: String) -> bool:
+	if OS.has_feature("web"):
+		var ok: Variant = JavaScriptBridge.eval("!!navigator.share")
+		if ok:
+			JavaScriptBridge.eval("navigator.share({text: %s, url: %s}).catch(function(){})" % [JSON.stringify(text), JSON.stringify(url)])
+			return true
+	return false
+
+
+func open_whatsapp(text: String) -> void:
+	OS.shell_open("https://wa.me/?text=" + text.uri_encode())
+
+
+func open_sms(text: String) -> void:
+	OS.shell_open("sms:?body=" + text.uri_encode())
 
 
 # --- connection -----------------------------------------------------------------------
@@ -82,6 +149,7 @@ func release() -> void:
 		tr.close()
 		tr = null
 		_seen.clear()
+		_topics.clear()
 		set_process(false)
 		changed.emit()
 
@@ -90,6 +158,12 @@ func status() -> String:
 	if tr == null:
 		return "Offline"
 	return "Online · " + tr.label() if tr.up else "Connecting…"
+
+
+func relay_list() -> Array:
+	if tr and tr.has_method("relays"):
+		return tr.relays()
+	return []
 
 
 func is_up() -> bool:
@@ -104,6 +178,8 @@ func _on_state(up: bool) -> void:
 	if up:
 		_hi_all(true)
 		_hi_in = HI_EVERY
+		for code: String in joining:
+			_send_meet(code)
 	changed.emit()
 
 
@@ -120,57 +196,69 @@ func _process(dt: float) -> void:
 
 # --- friends --------------------------------------------------------------------------
 
+func _key(code: String) -> String:
+	if not _keys.has(code):
+		_keys[code] = NetCrypt.stretch(code, "pair")
+	return _keys[code]
+
+
 func _resub() -> void:
 	if tr == null:
 		return
 	var want := {}
 	for id: String in friends:
-		want[NetCrypt.topic("f", friends[id].secret)] = friends[id].secret
-	for s: String in pending:
-		want[NetCrypt.topic("f", s)] = s
+		want[NetCrypt.topic("f", friends[id].secret)] = {"t": "f", "v": friends[id].secret}
+	for code: String in invites:
+		want[NetCrypt.topic("req", _key(code))] = {"t": "req", "v": code}
+	for code: String in joining:
+		want[NetCrypt.topic("ack", _key(code))] = {"t": "ack", "v": code}
 	var gone: Array = []
-	for t: String in _chan:
+	for t: String in _topics:
 		if not want.has(t):
 			gone.append(t)
 	var fresh: Array = []
 	for t: String in want:
-		if not _chan.has(t):
+		if not _topics.has(t):
 			fresh.append(t)
-	_chan = want
+	_topics = want
 	tr.unsubscribe(gone)
 	tr.subscribe(fresh)
 
 
-func new_code() -> String:
-	var secret := NetCrypt.random_hex(10)
-	pending[secret] = true
-	while pending.size() > 4:
-		pending.erase(pending.keys()[0])
+## Hand out a code for someone to add me with. Returns it as "ABCD-EFGH".
+func new_invite() -> String:
+	var code := NetCrypt.new_code(8)
+	invites[code] = int(Time.get_unix_time_from_system())
+	while invites.size() > 3:
+		invites.erase(invites.keys()[0])
 	_save()
 	_resub()
-	return _group(my_id + secret)
+	changed.emit()
+	return NetCrypt.pretty_code(code)
 
 
-## "" when it worked, else what to tell the player.
-func add_from_code(code: String) -> String:
-	var s := code.to_lower()
-	var hex := ""
-	for ch in s:
-		if "0123456789abcdef".contains(ch):
-			hex += ch
-	if hex.length() != 32:
-		return "That code doesn't look right"
-	var id := hex.substr(0, 12)
-	if id == my_id:
+## "" when it is on its way, else what to tell the player.
+func join_with_code(raw: String) -> String:
+	var code := NetCrypt.norm_code(raw)
+	if code.length() != 8:
+		return "Codes have 8 letters and numbers"
+	if invites.has(code):
 		return "That's your own code"
-	if friends.has(id):
-		return "Already friends"
-	friends[id] = {"name": "Friend", "secret": hex.substr(12)}
+	if not joining.has(code):
+		joining[code] = {"s": NetCrypt.random_hex(10), "t": int(Time.get_unix_time_from_system())}
 	_save()
 	_resub()
-	_hi(id, true)
+	_send_meet(code)
 	changed.emit()
 	return ""
+
+
+func _send_meet(code: String) -> void:
+	if tr == null or not tr.up:
+		return
+	var k := _key(code)
+	var msg := {"k": "meet", "f": my_id, "n": my_name, "s": joining[code].s}
+	tr.publish(NetCrypt.topic("req", k), NetCrypt.seal(k, msg), true)
 
 
 func remove_friend(id: String) -> void:
@@ -181,13 +269,6 @@ func remove_friend(id: String) -> void:
 	changed.emit()
 
 
-static func _group(hex: String) -> String:
-	var out: PackedStringArray = []
-	for i in range(0, hex.length(), 4):
-		out.append(hex.substr(i, 4).to_upper())
-	return "-".join(out)
-
-
 func _hi(id: String, ask: bool) -> void:
 	_to_secret(friends[id].secret, {"k": "hi", "n": my_name, "r": ask})
 
@@ -195,8 +276,6 @@ func _hi(id: String, ask: bool) -> void:
 func _hi_all(ask: bool) -> void:
 	for id: String in friends:
 		_hi(id, ask)
-	for s: String in pending:
-		_to_secret(s, {"k": "hi", "n": my_name, "r": ask})
 
 
 func _to_secret(secret: String, msg: Dictionary) -> void:
@@ -206,26 +285,33 @@ func _to_secret(secret: String, msg: Dictionary) -> void:
 	tr.publish(NetCrypt.topic("f", secret), NetCrypt.seal(secret, msg))
 
 
-func invite(friend_id: String, game: String, room_key: String) -> void:
+func invite(friend_id: String, game: String, code: String) -> void:
 	if friends.has(friend_id):
-		_to_secret(friends[friend_id].secret, {"k": "inv", "n": my_name, "g": game, "room": room_key})
+		_to_secret(friends[friend_id].secret, {"k": "inv", "n": my_name, "g": game, "code": code})
 
 
 # --- rooms ----------------------------------------------------------------------------
 
-func new_room_key() -> String:
-	return NetCrypt.random_hex(10)
+func new_table_code(game_char: String) -> String:
+	return game_char + NetCrypt.new_code(6)
 
 
-func open_room(key: String) -> NetRoom:
+func open_room(code: String) -> NetRoom:
 	var r := NetRoom.new()
-	r.key = key
-	r.topic = NetCrypt.topic("r", key)
+	r.key = _key_for_room(code)
+	r.topic = NetCrypt.topic("r", r.key)
 	r.net = self
 	_rooms[r.topic] = r
 	if tr:
 		tr.subscribe([r.topic])
 	return r
+
+
+func _key_for_room(code: String) -> String:
+	var k := "room" + code
+	if not _keys.has(k):
+		_keys[k] = NetCrypt.stretch(code, "room")
+	return _keys[k]
 
 
 func close_room(r: NetRoom) -> void:
@@ -250,36 +336,66 @@ func _on_msg(topic: String, data: PackedByteArray) -> void:
 		if not m.is_empty() and m.get("f", "") != my_id:
 			room.got.emit(m)
 		return
-	var secret: String = _chan.get(topic, "")
-	if secret == "":
+	var t: Dictionary = _topics.get(topic, {})
+	if t.is_empty():
 		return
+	match t.t:
+		"f":
+			_on_friend_msg(t.v, data)
+		"req":
+			_on_meet(t.v, data)
+		"ack":
+			_on_ack(t.v, data)
+
+
+func _on_friend_msg(secret: String, data: PackedByteArray) -> void:
 	var m := NetCrypt.unseal(secret, data)
 	var from: String = m.get("f", "")
-	if m.is_empty() or from == "" or from == my_id:
+	if m.is_empty() or from == "" or from == my_id or not friends.has(from) or friends[from].secret != secret:
 		return
+	_seen[from] = Time.get_ticks_msec()
 	match m.get("k", ""):
 		"hi":
-			_on_hi(secret, from, m)
+			friends[from].name = str(m.get("n", "Friend")).left(14)
+			_save()
+			if m.get("r", false):
+				_hi(from, false)
+			changed.emit()
 		"inv":
-			if friends.has(from) and friends[from].secret == secret:
-				_seen[from] = Time.get_ticks_msec()
-				invited.emit(from, friends[from].name, str(m.get("g", "")), str(m.get("room", "")))
+			invited.emit(from, friends[from].name, str(m.get("g", "")), str(m.get("code", "")))
 
 
-func _on_hi(secret: String, from: String, m: Dictionary) -> void:
-	var nm := str(m.get("n", "Friend")).left(14)
-	if not friends.has(from):
-		if not pending.has(secret):
-			return
-		pending.erase(secret) # one code, one friend
-		friends[from] = {"name": nm, "secret": secret}
-		_resub()
-		_hi(from, false)
-	elif friends[from].secret != secret:
+## Someone typed a code of mine.
+func _on_meet(code: String, data: PackedByteArray) -> void:
+	var k := _key(code)
+	var m := NetCrypt.unseal(k, data)
+	var from: String = m.get("f", "")
+	if m.get("k") != "meet" or from == "" or from == my_id or typeof(m.get("s")) != TYPE_STRING:
 		return
-	friends[from].name = nm
-	_seen[from] = Time.get_ticks_msec()
+	friends[from] = {"name": str(m.get("n", "Friend")).left(14), "secret": m.s}
+	invites.erase(code)
 	_save()
-	if m.get("r", false):
-		_hi(from, false)
+	var ack := {"k": "ok", "f": my_id, "n": my_name}
+	tr.publish(NetCrypt.topic("ack", k), NetCrypt.seal(k, ack), true)
+	tr.publish(NetCrypt.topic("req", k), PackedByteArray(), true) # take the hello off the relay
+	_resub()
+	_hi(from, true)
+	friend_added.emit(from)
+	changed.emit()
+
+
+## They took my typed code and said yes.
+func _on_ack(code: String, data: PackedByteArray) -> void:
+	var k := _key(code)
+	var m := NetCrypt.unseal(k, data)
+	var from: String = m.get("f", "")
+	if m.get("k") != "ok" or from == "" or from == my_id or not joining.has(code):
+		return
+	friends[from] = {"name": str(m.get("n", "Friend")).left(14), "secret": joining[code].s}
+	joining.erase(code)
+	_save()
+	tr.publish(NetCrypt.topic("ack", k), PackedByteArray(), true)
+	_resub()
+	_hi(from, true)
+	friend_added.emit(from)
 	changed.emit()

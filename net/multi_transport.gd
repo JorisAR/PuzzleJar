@@ -11,6 +11,10 @@ var _order: Array[String] = []
 
 static func public_relays() -> MultiTransport:
 	var m := MultiTransport.new()
+	for url in Relays.OWN:
+		var w := WsRelayTransport.new()
+		w.url = url
+		m.add(w)
 	for url in MqttTransport.BROKERS:
 		var t := MqttTransport.new()
 		t.urls = [url]
@@ -45,12 +49,20 @@ func unsubscribe(topics: Array) -> void:
 		t.unsubscribe(topics)
 
 
-func publish(topic: String, payload: PackedByteArray) -> bool:
+func publish(topic: String, payload: PackedByteArray, retain := false) -> bool:
 	var sent := false
 	for t in _kids:
-		if t.up and t.publish(topic, payload):
+		if t.up and t.publish(topic, payload, retain):
 			sent = true
 	return sent
+
+
+## For the connection sheet: [{name, up}] per relay.
+func relays() -> Array:
+	var out: Array = []
+	for t in _kids:
+		out.append({"name": t.label(), "up": t.up})
+	return out
 
 
 func poll() -> void:
@@ -79,6 +91,8 @@ func _refresh() -> void:
 
 ## Sealed messages start with a random 16 byte iv, which doubles as a message id.
 func _on_kid(topic: String, payload: PackedByteArray) -> void:
+	if payload.is_empty():
+		return
 	var id := payload.slice(0, 16).hex_encode() + topic.right(6)
 	if _recent.has(id):
 		return

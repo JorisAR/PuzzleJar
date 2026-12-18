@@ -12,6 +12,7 @@ var _items: Array[Control] = []
 var _closing := false
 var _rest_y := 0.0
 var _outside_press := false
+var top_y := -1.0 ## >= 0: sit this far from the top instead of centred (keeps the card above a keyboard)
 
 
 static func open(parent: Control, width := 560.0) -> Sheet:
@@ -141,7 +142,7 @@ func show_up() -> void:
 
 
 func _relayout() -> void:
-	_rest_y = (size.y - card.size.y) * 0.5
+	_rest_y = (size.y - card.size.y) * 0.5 if top_y < 0.0 else top_y
 	card.position = Vector2((size.x - card.size.x) * 0.5, _rest_y)
 
 

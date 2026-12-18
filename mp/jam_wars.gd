@@ -21,6 +21,7 @@ func _init() -> void:
 	max_players = 4
 	default_players = 2
 	bot_delay = Vector2(0.35, 0.65)
+	accent = Color("37c98b")
 	RiskMap.ensure()
 
 
@@ -374,3 +375,14 @@ func _bot_move(s: Dictionary, seat: int, level: int) -> Variant:
 	if dst < 0:
 		return {"k": "e"}
 	return {"k": "f", "f": src, "to": dst, "n": int(s.a[src]) - 1}
+
+
+func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
+	var pts := [Vector2(-0.34, -0.3), Vector2(0.05, -0.38), Vector2(0.36, -0.12), Vector2(-0.12, 0.05), Vector2(0.28, 0.34), Vector2(-0.36, 0.34)]
+	var own := [0, 1, 0, 2, 1, 0]
+	for e: Array in [[0, 1], [1, 2], [0, 3], [1, 3], [2, 4], [3, 4], [3, 5], [5, 4]]:
+		ci.draw_line(c + pts[e[0]] * s, c + pts[e[1]] * s, Color(1, 1, 1, 0.7), s * 0.035, true)
+	for i in pts.size():
+		var col: Color = Pal.CANDY[own[i]]
+		Art.circle(ci, c + pts[i] * s, s * 0.115, Color(1, 1, 1, 0.95))
+		Art.circle(ci, c + pts[i] * s, s * 0.09, col)

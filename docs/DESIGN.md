@@ -432,3 +432,17 @@ godot --path . --resolution 720x1280 res://tools/word_check.tscn -- shots <dir> 
 6. Shipping: web and Android exports, store icons, haptics tuning on real devices.
 7. Lunch Line (Tactics): a lane card battler against a bot. Snacks played into three lunch-tray lanes
    fight what's across from them; win two lanes.
+
+## Friends hub, codes and relays (v2)
+
+- **Hub** (`ui/mp_friends.gd`): game tiles (each `MpGame` draws its own `draw_icon` and has an `accent`), friends list,
+  Add friend / Join a table. Text entry is `TextEntry.ask` (system keyboard; code fields normalise input).
+- **Friend codes**: `Net.new_invite()` gives an 8-char code; the other side `Net.join_with_code`. The hello travels as a
+  *retained* sealed message on a topic derived from the code, and the answer likewise, so neither side needs to be online
+  at the same time. Links `#add=CODE` / `#join=CODE` (web) feed the same path (`Net.take_link`).
+- **Table codes**: 7 chars, first char = index of the game in `NetCrypt.ALPHABET` (`MpGames.code_char/game_of_code`);
+  the room key is the stretched code. Lobby shows Share/Copy; friends can be invited into it.
+- **Relays**: `MultiTransport` uses every relay at once. Public MQTT brokers plus optional own relay
+  (`net/relays.gd` `OWN`, server in `relay/`: Node `relay.mjs` or Cloudflare `worker.js`). Status sheet lists each one.
+- **Reversi** (`mp/reversi.gd`): auto-pass, bots Easy/Normal/Hard (alpha-beta). Test: `mp_check` (also
+  `-- ws://host/ws` tests an own relay).

@@ -40,6 +40,8 @@ func _ready() -> void:
 	add_child(_wipe)
 	_wipe.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_show(_make_home(), Pal.BG)
+	if not Net.link.is_empty():
+		open_friends.call_deferred() # opened from a shared link: go straight to the friends screen
 
 
 func _make_home() -> Control:

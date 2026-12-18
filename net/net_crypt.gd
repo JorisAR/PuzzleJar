@@ -9,6 +9,39 @@ static func topic(kind: String, secret: String) -> String:
 	return "pj1/%s/%s" % [kind, (secret + "|topic|" + kind).sha256_text().substr(0, 32)]
 
 
+## Codes people read out and type: no 0/O/1/I/L, so nothing to mix up. 8 of these is about 40 bits.
+const ALPHABET := "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+
+static func new_code(n: int) -> String:
+	var b := Crypto.new().generate_random_bytes(n)
+	var out := ""
+	for i in n:
+		out += ALPHABET[b[i] % ALPHABET.length()]
+	return out
+
+
+## Whatever was typed or pasted, reduced to characters a code can contain.
+static func norm_code(s: String) -> String:
+	var out := ""
+	for ch in s.to_upper():
+		if ALPHABET.contains(ch):
+			out += ch
+	return out
+
+
+static func pretty_code(c: String) -> String:
+	return c.substr(0, 4) + "-" + c.substr(4) if c.length() > 4 else c
+
+
+## A short code is guessable offline, so make each guess cost: thousands of hashes per try.
+static func stretch(code: String, purpose: String) -> String:
+	var h := ("pj-%s|%s" % [purpose, code]).sha256_text()
+	for i in 3000:
+		h = (h + code).sha256_text()
+	return h
+
+
 static func random_hex(bytes: int) -> String:
 	return Crypto.new().generate_random_bytes(bytes).hex_encode()
 

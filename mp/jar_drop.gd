@@ -13,6 +13,7 @@ func _init() -> void:
 	id = "jar_drop"
 	title = "Jar Drop"
 	blurb = "Drop marbles in the jar. Line up four of yours."
+	accent = Color("4d9bff")
 	if _windows.is_empty():
 		for r in ROWS:
 			for c in COLS:
@@ -190,3 +191,14 @@ func _eval(b: Array, p: int) -> int:
 
 func make_view() -> MpView:
 	return JarDropView.new()
+
+
+func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
+	var r := Rect2(c - Vector2(s * 0.42, s * 0.46), Vector2(s * 0.84, s * 0.92))
+	Ui.rrect(ci, r, Color(1, 1, 1, 0.92), s * 0.16)
+	var cols := [[1, 0, 1], [0, 1, 0], [1, 1, 0]]
+	for y in 3:
+		for x in 3:
+			var p := r.position + Vector2(r.size.x * (0.2 + 0.3 * x), r.size.y * (0.22 + 0.28 * y))
+			var v: int = cols[y][x]
+			Art.marble(ci, p, s * 0.115, Pal.CANDY[v])

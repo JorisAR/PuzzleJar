@@ -1,7 +1,8 @@
 class_name MpTable
 extends Control
 ## One table: the lobby (who sits where) and then the game. Built from `req`:
-##   {mode: "bot", game}  /  {mode: "host", game, with}  /  {mode: "join", game, room}
+##   {mode: "host", game, with?}  /  {mode: "join", code, with?}
+## Every table has a code (the first character says which game); anyone who has it can sit down.
 
 signal closed
 
@@ -10,6 +11,8 @@ var match_: MpMatch
 var view: MpView
 var _game: MpGame
 var _room: NetRoom
+var code := ""
+var _card: CodeCard
 var _back: JuicyButton
 var _title: Label
 var _note: Label
@@ -23,18 +26,18 @@ var _gone := ""
 
 
 func _ready() -> void:
-	_game = MpGames.make(req.game)
 	Net.acquire()
 	var mode: String = req.mode
 	if mode == "join":
-		_room = Net.open_room(req.room)
+		code = req.code
+		_game = MpGames.game_of_code(code)
+		_room = Net.open_room(code)
 		match_ = MpMatch.join_game(_game, Net.my_id, Net.my_name, _room)
 	else:
-		if mode == "host":
-			_room = Net.open_room(Net.new_room_key())
+		_game = MpGames.make(req.game)
+		code = Net.new_table_code(MpGames.code_char(req.game))
+		_room = Net.open_room(code)
 		match_ = MpMatch.host_game(_game, Net.my_id, Net.my_name, _room)
-		if mode == "bot":
-			match_.tap_seat(1) # open -> bot
 	match_.changed.connect(_sync)
 	match_.acted.connect(_on_acted)
 	match_.left.connect(_on_left)
@@ -47,6 +50,10 @@ func _ready() -> void:
 	add_child(_title)
 	_note = Ui.label("", 28, Pal.MUTED, false)
 	add_child(_note)
+	_card = CodeCard.new()
+	_card.code = code
+	_card.share.connect(func() -> void: ShareSheet.open(self, "Join my table", "join", code, "Play %s with me on PuzzleJar:" % _game.title))
+	add_child(_card)
 	for i in _game.max_players:
 		var c := Chip.new()
 		c.seat = i
@@ -74,7 +81,7 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	_sync()
-	if mode == "host":
+	if req.get("with", "") != "":
 		_calling.append(req.with)
 		_invite_in = 0.1
 
@@ -96,7 +103,7 @@ func _process(dt: float) -> void:
 			_invite_in = 4.0
 			for id in _calling:
 				if not _gone_to(id):
-					Net.invite(id, req.game, _room.key)
+					Net.invite(id, _game.id, code)
 
 
 func _gone_to(pid: String) -> bool:
@@ -117,6 +124,10 @@ func _layout() -> void:
 	var cy := top + 110.0
 	var n := _chips.size()
 	var lobby := not match_.in_play()
+	_card.visible = lobby
+	if lobby:
+		Ui.place(_card, Rect2(cx, cy, cw, 190))
+		cy += 204.0
 	var ch := 100.0 if lobby else 78.0
 	var rows_h := 0.0
 	if lobby:
@@ -159,9 +170,7 @@ func _sync() -> void:
 		if m.host:
 			_main.text = "Start"
 			_note.text = _lobby_note()
-			if req.mode == "host" and m.humans() < 2 and m.seats[1].k == "open":
-				_main.text = "Play a bot instead"
-			if req.mode == "host" and not _inviteable().is_empty() and (m.open_seat_count() > 0 or m.has_off()):
+			if not Net.friends.is_empty() and (m.open_seat_count() > 0 or m.has_off()):
 				_alt.visible = true
 				_alt.text = "Invite"
 				_alt.disabled = false
@@ -226,27 +235,24 @@ func _lobby_note() -> String:
 	return "Tap a seat to add a bot or change it"
 
 
-## Friends who are online and not already called or seated.
-func _inviteable() -> Array[String]:
-	var out: Array[String] = []
-	for id: String in Net.friends:
-		if Net.is_online(id) and not _calling.has(id) and not _gone_to(id):
-			out.append(id)
-	return out
-
-
 func _invite_sheet() -> void:
 	if open_sheet():
 		return
 	var s := Sheet.open(self)
 	s.dismissable = true
 	s.add_title("Invite")
-	for id in _inviteable().slice(0, 4):
-		s.add_button(Net.friends[id].name, "play", Pal.BRAND, Color.WHITE, func() -> void:
+	var ids: Array = Net.friends.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool: return Net.is_online(a) and not Net.is_online(b))
+	for id: String in ids.slice(0, 5):
+		var b := s.add_button(Net.friends[id].name + ("" if Net.is_online(id) else "  (offline)"), "play", Pal.BRAND if Net.is_online(id) else Pal.BG, Color.WHITE if Net.is_online(id) else Pal.MUTED, func() -> void:
+			if _gone_to(id) or _calling.has(id):
+				return
 			if match_.open_seat():
 				_calling.append(id)
 				_invite_in = 0.1
 				_sync())
+		b.disabled = not Net.is_online(id)
+	s.add_text("Or just send the table code")
 	s.show_up()
 
 
@@ -357,3 +363,41 @@ class Chip:
 		draw_string(Ui.BOLD, Vector2(x, y + fs * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, size.x - x - 12, fs, Pal.INK)
 		if sub != "":
 			draw_string(Ui.REG, Vector2(x, y + 34.0), sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - x - 12, 20, Pal.MUTED)
+
+
+class CodeCard:
+	extends Control
+	signal share
+	var code := ""
+	var _share: JuicyButton
+	var _copy: JuicyButton
+
+	func _ready() -> void:
+		_share = JuicyButton.make("Share", "next", Pal.BRAND, Color.WHITE)
+		_share.font_size = 24
+		_share.radius = 22
+		_share.depth = 4.0
+		_share.pressed.connect(func() -> void: share.emit())
+		add_child(_share)
+		_copy = JuicyButton.make("Copy", "copy", Pal.BG, Pal.INK)
+		_copy.font_size = 24
+		_copy.radius = 22
+		_copy.depth = 4.0
+		_copy.pressed.connect(func() -> void:
+			Net.copy_text(NetCrypt.pretty_code(code))
+			_copy.text = "Copied")
+		add_child(_copy)
+		resized.connect(_fit)
+		_fit()
+
+	func _fit() -> void:
+		var w := (size.x - 36.0 - 12.0) * 0.5
+		_share.position = Vector2(18, size.y - 74)
+		_share.size = Vector2(w, 60)
+		_copy.position = Vector2(30 + w, size.y - 74)
+		_copy.size = Vector2(w, 60)
+
+	func _draw() -> void:
+		Ui.rrect(self, Rect2(Vector2.ZERO, size), Pal.CARD, 30)
+		draw_string(Ui.REG, Vector2(26, 34), "Table code: friends can type it to join", HORIZONTAL_ALIGNMENT_LEFT, size.x - 40, 20, Pal.MUTED)
+		Ui.text_centered(self, Ui.BOLD, NetCrypt.pretty_code(code), Vector2(size.x * 0.5, 92), 56, Pal.BRAND)

@@ -67,12 +67,12 @@ func unsubscribe(topics: Array) -> void:
 		_send_sub(0xA2, had)
 
 
-func publish(topic: String, payload: PackedByteArray) -> bool:
+func publish(topic: String, payload: PackedByteArray, retain := false) -> bool:
 	if not _acked:
 		return false
 	var body := _str(topic)
 	body.append_array(payload)
-	_raw(_packet(0x30, body))
+	_raw(_packet(0x31 if retain else 0x30, body))
 	return true
 
 
