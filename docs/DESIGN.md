@@ -30,6 +30,7 @@ tap it to shake it, tilt the phone to slosh it.
 | **Glow Jars** | Turn tiles until every firefly jar is lit | Light visibly flows outward | Solvable, no loops (built from a spanning tree) |
 | **Glow Hive** | Glow Jars on hexagons (6 turns per tile) | Same scene, `hex` when the id is `glow_hive` | Same spanning-tree guarantee |
 | **Spark Works** | Turn tiles to light every bulb; powered magnets flip their switches | A relay chain that clicks along; trap magnets must stay off; live loose ends spark; spare tiles | Exactly one working machine from Medium up, and every answer needs the whole relay chain (solver-checked) |
+| **Pairs Pyramid** | Clear three peaks of cards: take an uncovered card one rank above or below the pile's top card | Deck of draw cards laid face up below so it's all planning; kings and aces touch (option); covered cards are dimmed, not hidden | Solvable: a solver (capped by node count) finds a winning line for every deal. Hint re-solves from where you are |
 | **Sticker Sheet** | Nonogram: clues count filled runs | Solving peels off a coloured sticker | Exactly one answer, reachable by line logic alone (cells given away where it sticks) |
 | **Lunchbox** | Pack every snack into the box, no gaps | Drag to move, tap to turn; spare snacks and sauce cups later | Solvable with turns only (the box is cut into the pieces) |
 | **Nibble** | Send nibblers to eat the picture from the outside in | Few seats; a nibbler sits until it's eaten its fill, one bite at a time | Sending lane fronts in the generator's order (waiting for the eating to stop) always clears it |
@@ -60,6 +61,19 @@ Themes, names and art are our own; only genre-level mechanics are shared with ot
 - Up to 10 jars sit inside a closed rectangle belt. More jars use a snake: lanes of up to 6 jars with
   U-turns, and the open end dives into a tunnel that comes back out at the start (dotted trail, candies
   hidden while underground). This keeps 16+ jars on a phone screen. Generator `gen` is 2.
+
+### Pairs Pyramid (`games/pyramid`)
+
+Cards are shared: `core/deck.gd` (a card is an int 0..51; rank, suit, seeded shuffle, `adjacent`) and `ui/card_art.gd`
+(`CardArt.face`, `CardArt.back`, `CardArt.pip`, any size). Other card games should use these.
+
+Tri-Peaks as a puzzle. Layout, solver and deal generator in `pyramid_gen.gd` (28 board cards in rows of
+3/6/9/10, `spot()` gives each one's position, `cover_mask()` what sits on it). The scene keeps the round as a
+list of moves (board index, or -1 for a draw); state, undo and resume are all that list.
+
+- **Difficulty** is the stock size (23 draws down to 13). Deals are shuffled until the DFS solver (memo of
+  dead states, 3000-node cap so it stays deterministic) finds a win; a very tight deal widens the stock.
+- **Hint** solves from the current position; if there is no way through it says to undo.
 
 ### Spark Works (`games/spark_works`)
 
@@ -268,6 +282,43 @@ little mobility, with Gaussian slop on each root move. Undo takes back your move
 - **Packing List:** grown with crossword spacing (words touch only where they cross) in a 6-9 square box,
   then trimmed. Solver picks the slot with the fewest words that fit.
 
+## Multiplayer (prototype: `net/`, `mp/`, `ui/mp_*.gd`)
+
+Friends and tables with no server of our own. Everything rides on public MQTT brokers over WSS (plain
+`WebSocketPeer`, so web/PWA and Android behave the same). Android needs `permissions/internet=true` in the preset.
+
+- **Transport** (`net/`): `NetTransport` is the pipe (topics in, bytes out, best effort). `MqttTransport` is a
+  hand-rolled MQTT 3.1.1 client for one broker. `MultiTransport` runs all `MqttTransport.BROKERS` at once,
+  publishes to every one that is up and drops repeats by message id. Failing over from one broker to the next
+  split friends across brokers (found in a two-tab web test), so it is "all at once" instead.
+  `LoopbackTransport` is the in-process one for tests (it can drop every n-th message).
+- **Privacy** (`NetCrypt`): topics are hashes of a shared secret; payloads are AES-256-CBC + HMAC-SHA256 under keys
+  from that secret. Brokers see noise. State travels as `var_to_bytes` (ints stay ints, no objects).
+- **Friends** (`Net` autoload, `user://friends.cfg`): an install has a 12 hex id + a name. "Add friend" makes a code
+  (my id + a fresh secret) and keeps listening on it; the friend pastes it and says hi on that channel; I add them
+  back. Both online once. Presence is a hi every 20 s (online = heard in the last 55 s). Rooms are separate
+  random keys sent in an invite over the friend channel, so a table of 4 is the same as a table of 2.
+  Nothing connects until a screen calls `Net.acquire()`; the last `release()` closes it. No push when the app is shut.
+- **Games** (`MpGame`): pure rules on a plain Dictionary: `new_state`, `turn`, `apply` (strict, hosts call it on
+  whatever arrives), `winner`, `bot(level)`, `make_view()` returning an `MpView`. Register in `MpGames.all()`.
+  `JarDrop` (four in a row) is the first. Seats are human / bot / open, so bots and solo play are free.
+- **Table** (`MpMatch`): host is authoritative: validates moves, runs bots, numbers states with a version. Clients
+  send moves and draw what comes back. Lost messages: stale versions are ignored, the host says its version every
+  3 s and a lagging client asks for a resync, a move is resent until the version moves. A leaver becomes a bot; the
+  host can swap a silent player for a bot. Hidden information would live on the host and go out through a per-seat view.
+- **Jam Wars** (`mp/jam_wars.gd`, `risk_map.gd`, `risk_view.gd`): Risk for 2-4 on 24 lands (5x5 grid, pond in the
+  middle, bridge over it, four regions worth +3/+3/+4/+4). Lands are dealt evenly; turn = place income
+  (max(3, lands/3) + regions) / attack freely (Roll = one round of dice, Blitz = until decided; attacker 3 dice,
+  defender 2, ties to the defender; a conquest moves half in) / one move between connected lands. No cards yet.
+  Last one standing wins; after 24 rounds the bigger empire wins. Dice come from a generator stored in the state so a
+  move is a pure function of it. Bots (Easy/Normal/Hard) score attacks by odds, regions held and eliminations; Hard
+  beats Easy 18/24 and Normal 15/24 in 2-player games (`mp_check`). Seats past the minimum start "off"; tap to add a bot.
+  The host can invite more friends from the lobby.
+- **Not done yet:** hand/hidden-info games, 2v2 teams, host migration, chat, a join link for web (`#add=<code>`),
+  QR codes, Android device test, per-broker health in the UI.
+- `mp_check` (below): crypto, multi-relay dedupe, rules, bots, friends + a full match over loopback with and without
+  message loss, and with `-- live` over the real brokers. `-- shots <dir>` makes screenshots.
+
 ## Options
 
 Each game lists rows in `_options()` (`Rules.row`); picks are packed 3 bits per row into one int, 0 = default.
@@ -333,9 +384,9 @@ windows get a two-pane home. Notches and home bars go through `Ui.insets()`.
 
 ```
 main.gd            screen stack + circle-wipe transition
-core/  pal games puzzle rules save sfx fx stick colours, registry, seeds + codes, options, storage, audio, motion
+core/  deck pal games puzzle rules save sfx fx stick colours, registry, seeds + codes, options, storage, audio, motion
 core/help.gd       the "?" text for each game
-ui/    ui icons art juicy_button sheet confetti jar_view game_card game_screen step_slider history_list
+ui/    ui icons art card_art juicy_button sheet confetti jar_view game_card game_screen step_slider history_list
        history_sheet start_sheet options_sheet choice_row home shelf
 games/<id>/        one scene + one script per game; generators / props beside them
 tools/harness      dev-only: generator checks, scripted playthroughs, screenshots
@@ -365,6 +416,8 @@ godot --path . res://tools/harness.tscn -- play [game ids] [difficulty]
 godot --headless --path . res://tools/proto_check.tscn     # Sticker Sheet, Lunchbox, Nibble, Glow Hive, Ant Picnic, Jam Spread
 godot --headless --path . res://tools/word_check.tscn [-- seeds]   # word game generators + scene playthroughs
 godot --headless --resolution 720x1280 --path . res://tools/spark_check.tscn   # Spark Works
+godot --headless --resolution 720x1280 --path . res://tools/pyr_check.tscn     # Pairs Pyramid
+godot --headless --path . res://tools/mp_check.tscn [-- live]                   # multiplayer: crypto, rules, bots, friends, match
 godot --path . --resolution 720x1280 res://tools/spark_check.tscn -- shots <dir>   # Spark Works screenshots
 godot --path . --resolution 720x1280 res://tools/word_check.tscn -- shots <dir>   # word game screenshots
 ```

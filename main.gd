@@ -45,6 +45,7 @@ func _ready() -> void:
 func _make_home() -> Control:
 	var h := HomeScreen.new()
 	h.picked.connect(_play)
+	h.friends.connect(open_friends)
 	return h
 
 
@@ -81,6 +82,24 @@ func open_game(id: String, from: Vector2, what: Array = []) -> void:
 	g.opts = what[2]
 	g.closed.connect(go_home)
 	_transition(g, info.color, info.bg, from)
+
+
+func open_friends(from: Vector2 = Vector2(70, 70)) -> void:
+	if busy:
+		return
+	var f := MpFriends.new()
+	f.closed.connect(go_home)
+	f.table.connect(func(req: Dictionary) -> void: open_table(req, Vector2(size.x * 0.5, size.y * 0.6)))
+	_transition(f, Pal.BRAND, Pal.BG, from)
+
+
+func open_table(req: Dictionary, from: Vector2) -> void:
+	if busy:
+		return
+	var t := MpTable.new()
+	t.req = req
+	t.closed.connect(open_friends)
+	_transition(t, Pal.BRAND, Pal.BG, from)
 
 
 func go_home() -> void:
@@ -140,5 +159,7 @@ func _back() -> void:
 		s.close()
 	elif current is GameScreen:
 		go_home()
+	elif current.has_method("back"):
+		current.back()
 	elif OS.has_feature("mobile"):
 		get_tree().quit()

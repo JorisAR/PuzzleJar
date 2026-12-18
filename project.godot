@@ -18,6 +18,7 @@ run/max_fps=60
 
 Save="*res://core/save.gd"
 Sfx="*res://core/sfx.gd"
+Net="*res://net/net.gd"
 
 [display]
 

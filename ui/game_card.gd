@@ -131,6 +131,8 @@ func _art(r: Rect2) -> void:
 			_art_wthread(c, u)
 		"packing_list":
 			_art_pack(c, u)
+		"pairs_pyramid":
+			_art_pyramid(c, u)
 
 
 func _art_lily(c: Vector2, u: float) -> void:
@@ -594,6 +596,29 @@ func _art_tumble(c: Vector2, u: float) -> void:
 				var a := clampf(1.0 - maxf(-0.5 - y, y - 2.5) * 2.6, 0.0, 1.0)
 				if a > 0.02:
 					_mini_tile(o + Vector2(x * g * 1.05, y * g), g, cols[x][i], Color(Color("f4fbfb"), a), Color(Color("1f3f42"), a))
+
+
+func _art_pyramid(c: Vector2, u: float) -> void:
+	var w := u * 0.2
+	var h := w * 1.4
+	var flip := int(fposmod(_t * 0.8, 6.0))
+	var ranks := ["A", "K", "2", "3", "Q", "4"]
+	var k := 0
+	for row in 3:
+		for i in row + 1:
+			var p := Vector2(c.x + (i - row * 0.5) * w * 1.15 - w * 0.5, c.y - h * 1.3 + row * h * 0.55)
+			var r := Rect2(p, Vector2(w, h))
+			Ui.rrect(self, Rect2(r.position + Vector2(0, 2), r.size), Color(0, 0, 0, 0.18), w * 0.15)
+			Ui.rrect(self, r, Color("fffdf6"), w * 0.15)
+			var red := k % 2 == 0
+			Ui.text_centered(self, Ui.BOLD, ranks[k], r.get_center() - Vector2(0, h * 0.04), int(w * 0.6), Color("e8455b") if red else Pal.INK)
+			k += 1
+	var pr := Rect2(Vector2(c.x - w * 1.6, c.y + h * 0.7), Vector2(w, h))
+	Ui.rrect(self, pr, Color("fffdf6"), w * 0.15)
+	Ui.rrect(self, pr.grow(-w * 0.1), Color("a77c0e"), w * 0.1)
+	var tr := Rect2(Vector2(c.x + w * 0.6, c.y + h * 0.7), Vector2(w, h))
+	Ui.rrect(self, tr, Color("fffdf6"), w * 0.15)
+	Ui.text_centered(self, Ui.BOLD, ranks[flip % 6], tr.get_center(), int(w * 0.6), Pal.INK)
 
 
 func _art_rungs(c: Vector2, u: float) -> void:

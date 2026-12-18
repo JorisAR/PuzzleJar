@@ -44,6 +44,7 @@ If one of you can't move, the other keeps going. When nobody can, the bigger tot
 	"word_thread": "Goal: draw one thread from the star through every square, so that reading along it spells the words.
 
 The word lengths are your only clue: the thread spells them one after the other. Drag back over the thread to rub it out.",
+	"pairs_pyramid": "Goal: clear every card from the three peaks.\n\nTap a card that nothing covers if its rank is one higher or lower than the top card of the pile. Kings and aces count as neighbours. Cards that fit glow.\n\nStuck? Tap the deck to draw the next card onto the pile. The cards still to come are laid out below, so you can plan ahead. If you run out of draws with no card that fits, it's over.",
 	"packing_list": "Goal: fit every word into the grid.\n\nThere are no clues: tap a word, then tap where it goes. Words cross where they share a letter.",
 }
 

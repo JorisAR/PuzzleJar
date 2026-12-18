@@ -51,11 +51,14 @@ const LIST: Array[Dictionary] = [
 		"color": Color("c2345a"), "bg": Color("fdeef0"), "scene": "res://games/jam_spread/jam_spread.tscn"},
 	{"id": "spark_works", "code": "SW", "gen": 1, "title": "Spark Works", "tag": "Wire the relays, run the machine",
 		"color": Color("2ec4d6"), "bg": Color("0f2228"), "dark": true, "scene": "res://games/spark_works/spark_works.tscn"},
+	{"id": "pairs_pyramid", "code": "PY", "gen": 1, "title": "Pairs Pyramid", "tag": "One up, one down, clear the peaks",
+		"color": Color("d4a017"), "bg": Color("fbf5e1"), "scene": "res://games/pyramid/pyramid.tscn"},
 ]
 
 const HOME: Array = [
 	["Puzzles", ["lilypad", "sugar_loop", "one_thread", "glow_jars", "glow_hive", "spark_works", "sweet_line", "sticker_sheet", "lunchbox", "nibble"]],
 	["Words", ["fade_words", "tumblers", "rungs", "word_thread", "packing_list"]],
+	["Cards", ["pairs_pyramid"]],
 	["Tactics", ["fuse_feud", "ant_picnic", "jam_spread"]],
 	["Arcade", ["gummy_march", "jam_stand", "clack", "hold_out", "dig_out", "jam_roll"]],
 ]

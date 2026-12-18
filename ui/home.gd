@@ -2,12 +2,14 @@ class_name HomeScreen
 extends Control
 
 signal picked(id: String, seed_value: int, diff: int, opts: int, from: Vector2)
+signal friends(from: Vector2)
 
 var jar: JarView
 var _logo: Label
 var _count: Label
 var _gear: JuicyButton
 var _shelf: JuicyButton
+var _friends: JuicyButton
 var _cards: Array[GameCard] = []
 var _groups: Array = []        # [Label, Array[GameCard]]
 var _scroll: ScrollContainer
@@ -48,6 +50,16 @@ func _ready() -> void:
 		Sfx.play("pop")
 		Shelf.open(self))
 	_page.add_child(_shelf)
+	_friends = JuicyButton.make("Friends", "", Pal.BRAND, Color.WHITE)
+	_friends.font_size = 24
+	_friends.radius = 26
+	_friends.depth = 5.0
+	_friends.pressed.connect(func() -> void:
+		if open_sheet():
+			return
+		Sfx.play("pop")
+		friends.emit(_friends.global_position + _friends.size * 0.5))
+	_page.add_child(_friends)
 	var today: Dictionary = Games.LIST[Games.todays_pick()]
 	var top := _add_card(today)
 	top.wide = true
@@ -68,6 +80,7 @@ func _ready() -> void:
 	Fx.slide_in(_logo, Vector2(-40, 0), 0.05)
 	Fx.pop_in(_gear, 0.15)
 	Fx.pop_in(_shelf, 0.2)
+	Fx.pop_in(_friends, 0.18)
 	Fx.slide_in(jar, Vector2(0, 30), 0.05)
 	for i in _cards.size():
 		Fx.pop_in(_cards[i], 0.12 + i * 0.05, 0.8)
@@ -127,12 +140,14 @@ func _layout() -> void:
 		Ui.place(jar, Rect2(x0, top + 130, lw - 40, minf(size.y - 34.0 - ins.y - top - 210, 820)))
 		Ui.place(_count, Rect2(x0, jar.position.y + jar.size.y + 20, lw - 40 - 140, 34))
 		Ui.place(_shelf, Rect2(x0 + lw - 40 - 130, jar.position.y + jar.size.y + 12, 130, 50))
+		Ui.place(_friends, Rect2(x0 + w - 84 - 156, top + 14, 140, 56))
 		_layout_cards(Rect2(x0 + lw, top + 120, w - lw, 0), gap, 190.0, ins.y)
 		return
 	var cw := minf(size.x - 40.0, 680.0)
 	var cx := (size.x - cw) * 0.5
 	Ui.place(_logo, Rect2(cx + 4, top, 400, 76))
 	Ui.place(_gear, Rect2(cx + cw - 84, top, 84, 84))
+	Ui.place(_friends, Rect2(cx + cw - 84 - 156, top + 14, 140, 56))
 	var y := top + 96.0
 	var jar_h := clampf(size.y * 0.26, 250.0, 420.0)
 	Ui.place(jar, Rect2(cx, y, cw, jar_h))
