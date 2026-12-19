@@ -101,6 +101,16 @@ func add_pair(t1: String, i1: String, cb1: Callable, t2: String, i2: String, cb2
 	return out
 
 
+## A scroll area for content `full` high. It takes what it needs, or what the screen has left once `below`
+## (the buttons still to come) is set aside.
+func add_scroll(content: Control, full: float, below: float) -> ScrollBox:
+	var b := ScrollBox.make(content)
+	var ins := Ui.insets(self)
+	var room := size.y - ins.x - ins.y - 60.0 - _y - 20.0 - below - 26.0
+	add_item(b, maxf(120.0, minf(full, room)), 20)
+	return b
+
+
 func is_closing() -> bool:
 	return _closing
 
@@ -131,6 +141,8 @@ func add_toggle(text: String, value: bool, cb: Callable) -> void:
 
 func show_up() -> void:
 	card.size.y = _y + 26.0
+	if card.size.y > size.y - 24.0:
+		_scroll_all()
 	resized.connect(_relayout)
 	_relayout()
 	card.position.y = size.y + 40.0
@@ -139,6 +151,22 @@ func show_up() -> void:
 	t.tween_property(card, "position:y", _rest_y, Fx.d(0.5)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	for i in _items.size():
 		Fx.pop_in(_items[i], 0.12 + i * 0.06, 0.8)
+
+
+## Last resort for a short window: the whole card scrolls rather than losing its buttons off the edge.
+func _scroll_all() -> void:
+	var body := Control.new()
+	body.custom_minimum_size.y = card.size.y - 20.0
+	for c in _items:
+		card.remove_child(c)
+		body.add_child(c)
+		if c is BaseButton:
+			c.mouse_filter = MOUSE_FILTER_PASS
+	card.size.y = size.y - 24.0
+	var b := ScrollBox.make(body)
+	card.add_child(b)
+	b.position = Vector2(0, 12)
+	b.size = card.size - Vector2(0, 24)
 
 
 func _relayout() -> void:

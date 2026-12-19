@@ -67,6 +67,31 @@ function Invoke-Export([string]$preset, [string]$out) {
 	if ($code -ne 0 -or -not (Test-Path $out)) { throw "Export of $preset failed (exit $code)" }
 }
 
+# Stamps the page and version.txt with the build number and adds the script that compares them.
+function Add-WebUpdate([string]$dir, [string]$build) {
+	$page = Join-Path $dir "index.html"
+	$text = [IO.File]::ReadAllText($page)
+	if (-not $text.Contains("</head>")) { throw "No </head> in $page" }
+	$js = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "web_update.js")).Replace("__BUILD__", $build)
+	[IO.File]::WriteAllText($page, $text.Replace("</head>", "<script>`n$js</script>`n</head>"))
+	[IO.File]::WriteAllText((Join-Path $dir "version.txt"), $build)
+}
+
+# Godot's service worker fills its cache through the browser's own one, so right after a deploy it can
+# save old files under the new version. Make it ask the server.
+function Repair-ServiceWorker([string]$file) {
+	$text = [IO.File]::ReadAllText($file)
+	$edits = @(
+		@('cache.addAll(CACHED_FILES)', "cache.addAll(CACHED_FILES.map((f) => new Request(f, { cache: 'reload' })))"),
+		@('response = await self.fetch(event.request);', "response = await (event.request.mode === 'navigate' ? self.fetch(event.request) : self.fetch(event.request, { cache: 'no-cache' }));")
+	)
+	foreach ($e in $edits) {
+		if (-not $text.Contains($e[0])) { throw "Service worker template changed: '$($e[0])' not found" }
+		$text = $text.Replace($e[0], $e[1])
+	}
+	[IO.File]::WriteAllText($file, $text)
+}
+
 Push-Location $Root
 try {
 	if (-not $Publish) {
@@ -81,6 +106,8 @@ try {
 		Write-Host "Version $name (code $code)"
 
 		Invoke-Export "Web" (Join-Path $Root "build\web\index.html")
+		Repair-ServiceWorker (Join-Path $Root "build\web\index.service.worker.js")
+		Add-WebUpdate (Join-Path $Root "build\web") "$code"
 
 		$env:GODOT_ANDROID_KEYSTORE_RELEASE_PATH = $s.keystore
 		$env:GODOT_ANDROID_KEYSTORE_RELEASE_USER = $s.user

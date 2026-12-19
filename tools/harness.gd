@@ -7,6 +7,7 @@ extends Control
 ##   godot --path . res://tools/harness.tscn -- live            really play a dozen hard Sweet Line puzzles, sped up
 ##   godot --path . res://tools/harness.tscn -- bomb [difficulty]   both bomb games with a bot, plus timings
 ##   godot --path . res://tools/harness.tscn -- sugar           follow Sugar Loop hints through hard puzzles, sped up
+##   godot --headless --path . res://tools/harness.tscn -- sugarexit   a candy never falls back into the jar it just left
 ##   godot --path . res://tools/harness.tscn -- clack           how a so-so bot does at Clack per difficulty (fast)
 ##   godot --headless --path . res://tools/harness.tscn -- gummy     Gummy March levels, then a bot plays them (fast)
 ##   godot --path . res://tools/harness.tscn -- cards           screenshot of the Arcade cards on home
@@ -44,6 +45,8 @@ func _ready() -> void:
 		await _live()
 	elif mode == "sugar":
 		await _sugar_soak()
+	elif mode == "sugarexit":
+		await _sugar_exit()
 	elif mode == "clack":
 		await _clack_stats()
 	elif mode == "gummy":
@@ -365,6 +368,55 @@ func _sugar_soak() -> void:
 		Engine.time_scale = 1.0
 		check(g.over and g.jars.all(func(j: Variant) -> bool: return j.sealed or j.candies.is_empty()), "sugar not won " + g.code())
 		await wait(2.5)
+	finished = true
+
+
+## Fast belts and slow frames, where one step carries a candy well past its own jar's mouth.
+func _sugar_exit() -> void:
+	app = load("res://main.tscn").instantiate()
+	add_child(app)
+	app.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	await wait(0.3)
+	app.open_game("sugar_loop", Vector2(300, 300))
+	await wait(1.6)
+	var g: Variant = app.current
+	var seen := 0
+	for i in 120:
+		if seen > 150:
+			break
+		g.over = false
+		g.load_puzzle(40 + i * 31, 1 + i % 10)
+		await wait(0.1)
+		while g.over:
+			await wait(0.05)
+		g.set_process(false)
+		g._pace = [2.3, 1.5][i % 2]
+		for j: int in g.jars.size():
+			for k in 6: # empty the jar, if the belt has the room
+				g.tap_jar(j)
+				var left := {} # candy -> how far it has come since it got on
+				for step in 34:
+					if step == 12 and i % 3 == 0: # undo data has to remember it as well
+						g._restore(g._snapshot())
+						left.clear()
+						for c: Variant in g.loose:
+							if c.skip:
+								left[c] = [c.skip, 0.0]
+					var scroll: float = g._scroll
+					g._process(0.05)
+					var move := fposmod(g._scroll - scroll, g._len)
+					for c: Variant in g.loose:
+						if c.mode in [1, 2]:
+							left[c] = [c.jar if c.mode == 1 else c.skip, 0.0]
+						elif left.has(c):
+							left[c][1] += move
+							if c.mode == 4:
+								check(c.jar != left[c][0] or left[c][1] > g._len * 0.6, "candy fell back into its own jar (puzzle %d, jar %d)" % [i, j])
+								left.erase(c)
+								seen += 1
+		g.set_process(true)
+	print("  sugar: %d drops watched" % seen)
+	check(seen > 60, "enough drops to mean something")
 	finished = true
 
 

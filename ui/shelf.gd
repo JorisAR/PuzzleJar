@@ -107,7 +107,7 @@ static func draw_jar(ci: CanvasItem, r: Rect2, m: Array, lid: bool) -> void:
 			x = inner.get_center().x + (col - (in_row - 1) * 0.5) * gap
 		var y := inner.end.y - rad - row * rad * 1.75
 		var p := Vector2(x, y) + Vector2(rng.randf_range(-1.5, 1.5), rng.randf_range(-1.0, 1.0))
-		var g := Games.LIST[clampi(int(m[i]), 0, Games.LIST.size() - 1)]
+		var g := Games.marble(int(m[i]))
 		Art.marble(ci, p, rad, g.color, rng.randf() * TAU)
 	var s := Ui.box(Color.WHITE, cr)
 	s.draw_center = false
@@ -148,7 +148,7 @@ func _open_jar(i: int) -> void:
 	top.sort_custom(func(a: int, b: int) -> bool: return count[a] > count[b])
 	var parts: Array[String] = []
 	for k: int in top.slice(0, 3):
-		parts.append("%s %d" % [Games.LIST[clampi(k, 0, Games.LIST.size() - 1)].title, count[k]])
+		parts.append("%s %d" % [Games.marble(k).title, count[k]])
 	if not parts.is_empty():
 		s.add_text("  ·  ".join(parts))
 	s.add_button("Back", "back", Pal.BG, Pal.INK, func() -> void: pass)

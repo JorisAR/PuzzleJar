@@ -25,7 +25,6 @@ var hints := 0               # given this round
 var hints_ok := false        # the player has agreed to hints this round
 var tools: Array[String] = ["undo", "restart", "hint"]
 var rule := ""
-var help := ""               # the "?" sheet; defaults to Help.TEXT for this game
 var show_clock := true       # small play timer in the header; games with their own HUD turn it off
 var play: Control            # subclasses put their board in here
 var column := Rect2()        # the content column, in screen coords
@@ -138,15 +137,13 @@ func _ready() -> void:
 	_pill.pressed.connect(open_puzzle_sheet)
 	add_child(_pill)
 	_setup()
-	if help == "":
-		help = Help.text_of(info.get("id", ""))
 	if tools.is_empty():
 		show_clock = false
 	_help = JuicyButton.make("?", "", _btn_fill(), ink)
 	_help.radius = 26
 	_help.font_size = 30
 	_help.depth = 4.0
-	_help.visible = help != ""
+	_help.visible = Help.has(info.get("id", ""))
 	_help.pressed.connect(open_help)
 	add_child(_help)
 	_timer = Ui.label("", 24, Color("b9b4e6") if dark else Pal.MUTED)
@@ -437,16 +434,10 @@ func open_puzzle_sheet() -> void:
 
 
 func open_help() -> void:
-	if paused or help == "":
+	if paused or not Help.has(info.id):
 		return
-	var s := _sheet()
-	s.add_title(info.title)
-	for para in help.split("
-
-"):
-		s.add_para(para, para.begins_with("Goal:"))
-	s.add_button("Got it", "check", accent, Color.WHITE, func() -> void: pass)
-	s.show_up()
+	paused = true
+	HelpSheet.open(self, info.id, info.title, accent).dismissed.connect(func() -> void: paused = false)
 
 
 func open_history() -> void:

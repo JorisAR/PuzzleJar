@@ -38,4 +38,9 @@ func _draw() -> void:
 	Art.circle(self, Vector2(face.get_center().x, face.position.y + face.size.y * 0.4), ic * 0.62, Color(1, 1, 1, 0.18))
 	game.draw_icon(self, Vector2(face.get_center().x, face.position.y + face.size.y * 0.4), ic)
 	Ui.text_centered(self, Ui.BOLD, game.title, Vector2(face.get_center().x, face.end.y - 58), 30, Color.WHITE)
-	Ui.text_centered(self, Ui.REG, game.players_text(), Vector2(face.get_center().x, face.end.y - 28), 20, Color(1, 1, 1, 0.8))
+	Ui.text_centered(self, Ui.REG, _sub(), Vector2(face.get_center().x, face.end.y - 28), 20, Color(1, 1, 1, 0.8))
+
+
+func _sub() -> String:
+	var w: int = MpHistory.record(game.id)[1]
+	return game.players_text() + ("" if w == 0 else "  ·  %d won" % w)

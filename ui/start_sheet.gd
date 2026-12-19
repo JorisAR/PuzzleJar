@@ -16,6 +16,15 @@ static func open(parent: Control, info: Dictionary, play: Callable) -> Sheet:
 	banner.wide = true
 	banner.banner = true
 	s.add_item(banner, 170, 24, 28.0)
+	if Help.has(info.id):
+		var q := JuicyButton.make("?", "", Color(1, 1, 1, 0.92), Pal.INK)
+		q.radius = 22
+		q.font_size = 26
+		q.depth = 4.0
+		q.position = Vector2(banner.size.x - 64, 14)
+		q.size = Vector2(50, 50)
+		q.pressed.connect(func() -> void: HelpSheet.open(parent, info.id, info.title, accent))
+		banner.add_child(q)
 	var sl := StepSlider.new().setup(Save.diff_of(info.id), accent, probe.describe_next)
 	s.add_item(sl, 146, 18)
 	probe._sheet_extra(s)

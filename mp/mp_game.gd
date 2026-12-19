@@ -6,22 +6,50 @@ extends RefCounted
 
 var id := ""
 var title := ""
-var blurb := ""
+var blurb := ""                      ## one line: what you do
+var gen := 1                         ## bump when the shape of the state changes: half-played tables start over
 var min_players := 2
 var max_players := 2
-var accent := Pal.BRAND               ## tile colour in the lobby
+var hidden := false                  ## players hold things the others mustn't see (see `view_state`)
+var accent := Pal.BRAND              ## tile colour in the lobby
 var default_players := 2             ## seats shown filled in a new lobby; the rest start "off"
-var bot_delay := Vector2(0.6, 1.1)   ## seconds a bot "thinks" before moving
+var bot_delay := Vector2(0.3, 0.5)   ## seconds a bot "thinks" before moving: long enough to follow, no longer
 
 
-## `first` is the seat that moves first (rematches rotate it).
-func new_state(_players: int, _rng_seed: int, _first: int) -> Dictionary:
+## Rules.row entries. Append-only, like the puzzles' options. The table adds "Who starts" in front.
+func options() -> Array[Dictionary]:
+	return []
+
+
+## `first` is the seat that moves first. `o` holds {key: value} for options that aren't on their default.
+func new_state(_players: int, _rng_seed: int, _first: int, _o := {}) -> Dictionary:
 	return {}
 
 
-## The seat to move, or -1 when it is over.
+## The seat whose turn it is, or -1 when it is over.
 func turn(_s: Dictionary) -> int:
 	return -1
+
+
+## Everyone the game is waiting for. Usually just `turn`; more when several people have to answer something.
+func actors(s: Dictionary) -> Array:
+	var t := turn(s)
+	return [] if t < 0 else [t]
+
+
+func can_act(s: Dictionary, seat: int) -> bool:
+	return actors(s).has(seat)
+
+
+## True for actions that stay right even if something else happened since they were sent (an answer to a
+## question, say). Everything else is refused when it was based on an old state.
+func any_time(_a: Variant) -> bool:
+	return false
+
+
+## {secs, seat, a}: what the host does for someone online who leaves the table hanging. {} for "wait".
+func timeout(_s: Dictionary) -> Dictionary:
+	return {}
 
 
 ## Applies the move if `seat` may make it now. false (and no change) otherwise: hosts call this on whatever
@@ -30,23 +58,34 @@ func apply(_s: Dictionary, _seat: int, _action: Variant) -> bool:
 	return false
 
 
-## -2 still going, -1 a draw, otherwise the winning seat (or team).
+## -2 still going, -1 a draw, otherwise the winning seat.
 func winner(_s: Dictionary) -> int:
 	return -2
 
 
-## `level` 0..2 is the bot's strength.
+## Seats from first to last place, for the end screen.
+func standing(s: Dictionary) -> Array:
+	var w := winner(s)
+	var out: Array = [w] if w >= 0 else []
+	for i in max_players: # games that seat a varying number say it themselves
+		if i != w:
+			out.append(i)
+	return out
+
+
+## The state as `seat` may see it (-1: someone with no seat). Only games with `hidden` need this.
+func view_state(s: Dictionary, _seat: int) -> Dictionary:
+	return s
+
+
+## `level` 0..2 is the bot's strength. null means it has nothing to do right now.
 func bot(_s: Dictionary, _seat: int, _rng: RandomNumberGenerator, _level: int) -> Variant:
 	return null
 
 
-## A few words under a player's name while the game runs ("8 lands · 21 jam").
+## A few words under a player's name while the game runs ("8 lands · 21 armies").
 func seat_info(_s: Dictionary, _seat: int) -> String:
 	return ""
-
-
-func seat_color(seat: int) -> Color:
-	return Pal.CANDY[seat % Pal.CANDY.size()]
 
 
 func make_view() -> MpView:

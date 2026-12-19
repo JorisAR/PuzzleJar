@@ -9,7 +9,6 @@ extends MpGame
 ## decided), {k:"f", f, to, n} move, {k:"e"} end the phase. Dice come from `rs`, so a move is a pure
 ## function of the state and every device that replays it agrees.
 
-const MAX_ROUNDS := 24
 const BOT_LIMIT := [3, 7, 12]
 
 
@@ -20,7 +19,8 @@ func _init() -> void:
 	min_players = 2
 	max_players = 4
 	default_players = 2
-	bot_delay = Vector2(0.35, 0.65)
+	bot_delay = Vector2(0.22, 0.4)
+	gen = 2
 	accent = Color("37c98b")
 	RiskMap.ensure()
 
@@ -29,7 +29,14 @@ func make_view() -> MpView:
 	return RiskView.new()
 
 
-func new_state(players: int, rng_seed: int, first: int) -> Dictionary:
+func options() -> Array[Dictionary]:
+	return [
+		Rules.row("rounds", "Length", ["12 rounds", "24 rounds", "To the end"], [12, 24, 80], 1),
+		Rules.row("armies", "Armies at the start", ["Few", "Normal", "Many"], [8, 16, 26], 1),
+	]
+
+
+func new_state(players: int, rng_seed: int, first: int, o := {}) -> Dictionary:
 	var r := RandomNumberGenerator.new()
 	r.seed = rng_seed
 	var lands: Array = range(RiskMap.N)
@@ -38,21 +45,21 @@ func new_state(players: int, rng_seed: int, first: int) -> Dictionary:
 		var t: Variant = lands[i]
 		lands[i] = lands[j]
 		lands[j] = t
-	var o: Array = []
+	var own: Array = []
 	var a: Array = []
-	o.resize(RiskMap.N)
+	own.resize(RiskMap.N)
 	a.resize(RiskMap.N)
 	for i in RiskMap.N:
-		o[lands[i]] = i % players
+		own[lands[i]] = i % players
 		a[lands[i]] = 1
 	for p in players:
 		var mine: Array = []
 		for i in RiskMap.N:
-			if o[i] == p:
+			if own[i] == p:
 				mine.append(i)
-		for k in 16 - (players - 2) * 1:
+		for k in int(o.get("armies", 16)) - (players - 2):
 			a[mine[r.randi_range(0, mine.size() - 1)]] += 1
-	var s := {"o": o, "a": a, "t": first, "ph": 0, "pool": 0, "rs": r.randi() & 0x7fffffff, "rd": 1, "w": -2, "ac": 0, "log": {}, "n": players}
+	var s := {"o": own, "mr": int(o.get("rounds", 24)), "a": a, "t": first, "ph": 0, "pool": 0, "rs": r.randi() & 0x7fffffff, "rd": 1, "w": -2, "ac": 0, "log": {}, "n": players}
 	s.pool = _income(s, first)
 	return s
 
@@ -73,6 +80,18 @@ func seat_info(s: Dictionary, seat: int) -> String:
 			lands += 1
 			armies += int(s.a[i])
 	return "out" if lands == 0 else "%d lands · %d armies" % [lands, armies]
+
+
+func standing(s: Dictionary) -> Array:
+	var size := func(p: int) -> int:
+		var sc := 1000000 if p == int(s.w) else 0
+		for i in RiskMap.N:
+			if int(s.o[i]) == p:
+				sc += 100 + int(s.a[i])
+		return sc
+	var seats: Array = range(int(s.n))
+	seats.sort_custom(func(x: int, y: int) -> bool: return size.call(x) > size.call(y))
+	return seats
 
 
 func _income(s: Dictionary, seat: int) -> int:
@@ -117,7 +136,7 @@ func _end_turn(s: Dictionary) -> void:
 	s.ph = 0
 	s.ac = 0
 	s.pool = _income(s, int(s.t))
-	if int(s.rd) > MAX_ROUNDS:
+	if int(s.rd) > int(s.mr):
 		_by_size(s)
 
 

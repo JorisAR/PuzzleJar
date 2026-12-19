@@ -75,6 +75,27 @@ static func draw(ci: CanvasItem, id: String, c: Vector2, s: float, col: Color, w
 		"copy":
 			_poly(ci, [c + Vector2(-h * .3, -h * .8), c + Vector2(h * .75, -h * .8), c + Vector2(h * .75, h * .3)], col, w * .85)
 			_poly(ci, [c + Vector2(-h * .75, -h * .35), c + Vector2(h * .3, -h * .35), c + Vector2(h * .3, h * .8), c + Vector2(-h * .75, h * .8), c + Vector2(-h * .75, -h * .35)], col, w * .85)
+		"people":
+			for k in 2:
+				var px := h * (.42 if k == 0 else -.28)
+				var ps := .78 if k == 0 else 1.0
+				var pc := Color(col, col.a * .6) if k == 0 else col
+				ci.draw_circle(c + Vector2(px, -h * .42), h * .34 * ps, pc, true, -1.0, true)
+				var body := PackedVector2Array()
+				for i in 17:
+					body.append(c + Vector2(px, h * .74) + Vector2.from_angle(PI + PI * i / 16.0) * Vector2(h * .62, h * .74) * ps)
+				ci.draw_colored_polygon(body, pc)
+		"trophy":
+			var cup := PackedVector2Array([c + Vector2(-h * .5, -h * .8), c + Vector2(h * .5, -h * .8), c + Vector2(h * .42, -h * .1), c + Vector2(h * .16, h * .22), c + Vector2(-h * .16, h * .22), c + Vector2(-h * .42, -h * .1)])
+			ci.draw_colored_polygon(cup, col)
+			_arc(ci, c + Vector2(-h * .5, -h * .42), h * .28, PI * .5, PI * 1.5, col, w * .7)
+			_arc(ci, c + Vector2(h * .5, -h * .42), h * .28, -PI * .5, PI * .5, col, w * .7)
+			_poly(ci, [c + Vector2(0, h * .2), c + Vector2(0, h * .7)], col, w * .9)
+			_poly(ci, [c + Vector2(-h * .42, h * .78), c + Vector2(h * .42, h * .78)], col, w)
+		"leave":
+			_poly(ci, [c + Vector2(h * .1, -h * .75), c + Vector2(-h * .7, -h * .75), c + Vector2(-h * .7, h * .75), c + Vector2(h * .1, h * .75)], col, w)
+			_poly(ci, [c + Vector2(-h * .2, 0), c + Vector2(h * .8, 0)], col, w)
+			_poly(ci, [c + Vector2(h * .42, -h * .4), c + Vector2(h * .82, 0), c + Vector2(h * .42, h * .4)], col, w)
 		"home":
 			_poly(ci, [c + Vector2(-h * .85, h * .02), c + Vector2(0, -h * .75), c + Vector2(h * .85, h * .02)], col, w)
 			_poly(ci, [c + Vector2(-h * .58, h * .05), c + Vector2(-h * .58, h * .78), c + Vector2(h * .58, h * .78), c + Vector2(h * .58, h * .05)], col, w)

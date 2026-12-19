@@ -37,10 +37,10 @@ func _ready() -> void:
 
 func _fit() -> void:
 	var bottom := 90.0 + 44.0 + 36.0
-	var side := minf(size.x, size.y - bottom)
-	_board = Rect2((size.x - side) * 0.5, 0, side, side)
-	var y := side + 6.0
-	_status.position = Vector2(0, y + 28.0)
+	var side := minf(size.x, size.y - bottom) - 30.0
+	_board = Rect2((size.x - side) * 0.5, 15.0, side, side)
+	var y := _board.end.y + 6.0
+	_status.position = Vector2(0, y + 38.0)
 	_status.size = Vector2(size.x, 40)
 	var w := (size.x - 24.0) / 3.0
 	for i in 3:
@@ -70,7 +70,7 @@ func show_state(s: Dictionary, my_seat: int, last: Variant) -> void:
 		_sel = -1
 	if _tgt >= 0 and int(s.ph) == 1 and int(s.o[_tgt]) == _my:
 		_tgt = -1
-	if last is Array and int(s.get("w", -2)) == -2 or last is Array:
+	if last is Array:
 		var lg: Dictionary = s.get("log", {})
 		if not lg.is_empty() and typeof(lg.get("to")) == TYPE_INT:
 			_flash_land = int(lg.to)
@@ -78,7 +78,7 @@ func show_state(s: Dictionary, my_seat: int, last: Variant) -> void:
 			var t := create_tween()
 			t.tween_method(func(v: float) -> void:
 				_flash = v
-				queue_redraw(), 1.0, 0.0, Fx.d(0.7))
+				queue_redraw(), 1.0, 0.0, Fx.d(0.4))
 	_update()
 
 
@@ -97,7 +97,9 @@ func _update() -> void:
 		b.fill = Pal.BRAND
 		b.fg = Color.WHITE
 	var st := ""
-	if not mine:
+	if int(_s.w) != -2:
+		pass
+	elif not mine:
 		st = _last_line()
 	elif ph == 0:
 		st = "Place %d %s" % [int(_s.pool), "army" if int(_s.pool) == 1 else "armies"] + ("" if _sel >= 0 else " · tap one of yours")
@@ -144,7 +146,8 @@ func _last_line() -> String:
 	var lg: Dictionary = _s.get("log", {})
 	if lg.is_empty() or int(_s.w) != -2:
 		return ""
-	var dice := "%s vs %s" % [" ".join(lg.ad.map(str)), " ".join(lg.dd.map(str))]
+	var who := "" if int(lg.by) == _my else name_of(int(lg.by)) + ": "
+	var dice := who + "%s vs %s" % [" ".join(lg.ad.map(str)), " ".join(lg.dd.map(str))]
 	return "%s · %s" % [dice, "taken!" if lg.won else "lost %d, they lost %d" % [lg.al, lg.dl]]
 
 
@@ -230,7 +233,7 @@ func _draw() -> void:
 	for i in RiskMap.N:
 		var c := _p(i)
 		var owner := int(_s.o[i])
-		var col: Color = Pal.CANDY[owner % Pal.CANDY.size()]
+		var col := color_of(owner)
 		# what you can tap right now
 		if mine:
 			var hint := false
@@ -252,10 +255,9 @@ func _draw() -> void:
 		Art.circle(self, c, rad * 0.94, col)
 		if i == _flash_land and _flash > 0.0:
 			draw_arc(c, rad * (1.2 + (1.0 - _flash) * 0.9), 0.0, TAU, 40, Color(1, 1, 1, _flash), 6.0, true)
-		var dark := owner == 2 # yellow wants dark text
-		Ui.text_centered(self, Ui.BOLD, str(int(_s.a[i])), c + Vector2(0, 1), int(rad * 1.0), Pal.INK if dark else Color.WHITE)
+		Ui.text_centered(self, Ui.BOLD, str(int(_s.a[i])), c + Vector2(0, 1), int(rad * 1.0), Ui.on(col))
 	# legend: region bonuses
-	var y := _board.end.y + _board.size.y * 0.0 - 4.0
+	var y := _board.end.y + 14.0
 	var x := _board.position.x + 8.0
 	for r in 4:
 		Art.circle(self, Vector2(x + 10, y + 12), 10, REGION_TINT[r])

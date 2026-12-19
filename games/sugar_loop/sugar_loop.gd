@@ -158,7 +158,7 @@ func _snapshot() -> Dictionary:
 	for i in slots.size():
 		if slots[i]:
 			taken[i] = true
-			belt.append([i, slots[i].color])
+			belt.append([i, slots[i].color, jars.find(slots[i].skip)])
 	for c in loose:
 		if c.mode != PENDING:
 			continue
@@ -166,7 +166,7 @@ func _snapshot() -> Dictionary:
 		while taken.has(i):
 			i = (i + 1) % slots.size()
 		taken[i] = true
-		belt.append([i, c.color])
+		belt.append([i, c.color, jars.find(c.skip)])
 	return {"jars": list, "belt": belt, "scroll": _scroll}
 
 
@@ -190,6 +190,8 @@ func _restore(d: Dictionary) -> void:
 		c.color = e[1]
 		c.mode = BELT
 		c.slot = e[0] % slots.size()
+		if e.size() > 2 and e[2] >= 0: # older saves don't say which jar it just left
+			c.skip = jars[e[2]]
 		slots[c.slot] = c
 		loose.append(c)
 	for j in jars:
@@ -542,8 +544,6 @@ func _try_launch(c: Candy) -> void:
 
 func _try_drop(c: Candy, move: float) -> void:
 	var s := _slot_s(c.slot)
-	if c.skip and _past(s, c.skip.mouth) > 8.0:
-		c.skip = null
 	for j in jars:
 		var d := _past(s, j.mouth)
 		if d < 0.0 or d - move >= 0.0 or j == c.skip or j.sealed or not _accepts(j, c.color):
@@ -556,6 +556,10 @@ func _try_drop(c: Candy, move: float) -> void:
 		c.t = 0.0
 		j.candies.append(c)
 		return
+	# Only now, after the check above: a fast belt can carry a candy past its old jar's mouth and
+	# well beyond it in one frame, and letting go first would drop it straight back in.
+	if c.skip and _past(s, c.skip.mouth) > 8.0:
+		c.skip = null
 
 
 func _land(c: Candy) -> void:

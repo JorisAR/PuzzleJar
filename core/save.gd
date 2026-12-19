@@ -30,6 +30,9 @@ var stick_follow := false    # sticks trail the thumb instead of staying where y
 var tables := {}             # id -> half-played board (see GameScreen.store)
 var best := {}               # best_key() -> best arcade score
 var calm := false            # "less motion"
+var mp_tables := {}          # game id -> table put away half-played (MpMatch.store)
+var mp_setup := {}           # game id -> who sat where last time
+var mp_color := -1           # the colour I like to play, index into Pal.CANDY
 var persist := true          # the test harness turns this off
 var _hist := {}              # id -> Array of rows, oldest first
 
@@ -53,6 +56,9 @@ func _ready() -> void:
 	tables = c.get_value("progress", "tables", {})
 	best = c.get_value("progress", "best", {})
 	shelf = c.get_value("progress", "shelf", [])
+	mp_tables = c.get_value("multiplayer", "tables", {})
+	mp_setup = c.get_value("multiplayer", "setup", {})
+	mp_color = c.get_value("multiplayer", "color", -1)
 	# first-draft saves counted levels instead
 	var levels: Dictionary = c.get_value("progress", "levels", {})
 	for id: String in levels:
@@ -79,6 +85,9 @@ func flush() -> void:
 	c.set_value("progress", "tables", tables)
 	c.set_value("progress", "best", best)
 	c.set_value("progress", "shelf", shelf)
+	c.set_value("multiplayer", "tables", mp_tables)
+	c.set_value("multiplayer", "setup", mp_setup)
+	c.set_value("multiplayer", "color", mp_color)
 	c.save(PATH)
 
 

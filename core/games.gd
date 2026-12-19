@@ -71,6 +71,14 @@ static func by_id(id: String) -> Dictionary:
 	return {}
 
 
+## {title, color} of a marble in the jar: a puzzle, or a game won at a table.
+static func marble(i: int) -> Dictionary:
+	if i >= MpGames.MARBLE:
+		var g: MpGame = MpGames.all()[clampi(i - MpGames.MARBLE, 0, MpGames.all().size() - 1)]
+		return {"title": g.title, "color": g.accent}
+	return LIST[clampi(i, 0, LIST.size() - 1)]
+
+
 static func index_of(id: String) -> int:
 	for i in LIST.size():
 		if LIST[i].id == id:

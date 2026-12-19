@@ -18,6 +18,11 @@ static func label(text: String, size: int, color: Color, bold := true) -> Label:
 	return l
 
 
+## Text colour that can be read on top of `bg`.
+static func on(bg: Color) -> Color:
+	return Pal.INK if bg.get_luminance() > 0.62 else Color.WHITE
+
+
 static func box(color: Color, radius: float, shadow := 0.0, shadow_a := 0.08) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color

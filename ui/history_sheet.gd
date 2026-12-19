@@ -57,7 +57,7 @@ static func open(parent: Control, info: Dictionary, now: Array, pick: Callable) 
 		s.close()
 		pick.call(r[Save.H_SEED], r[Save.H_DIFF], r[Save.H_OPTS]))
 	sc.add_child(list)
-	s.add_item(sc, clampf(parent.size.y - 640.0, 280.0, 620.0), 18)
+	s.add_item(sc, clampf(parent.size.y - 640.0, 200.0, 620.0), 18)
 	s.add_button("Close", "close", Pal.BG, Pal.INK, func() -> void: pass)
 	s.show_up()
 	return s

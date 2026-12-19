@@ -3,7 +3,7 @@ extends Control
 ## The multiplayer hub: pick a game, see your friends, add a friend, join a table by code.
 
 signal closed
-signal table(req: Dictionary) ## {mode: "host", game, with?} or {mode: "join", code}
+signal table(req: Dictionary) ## see MpTable
 
 var _back: JuicyButton
 var _title: Label
@@ -15,6 +15,7 @@ var _add: JuicyButton
 var _join: JuicyButton
 var _toast_l: Label
 var _toast_t: Tween
+var _sig := ""
 
 
 func _ready() -> void:
@@ -24,7 +25,7 @@ func _ready() -> void:
 		if not open_sheet():
 			closed.emit())
 	add_child(_back)
-	_title = Ui.label("Play together", 44, Pal.INK)
+	_title = Ui.label("Multiplayer", 44, Pal.INK)
 	add_child(_title)
 	_me = JuicyButton.make("", "", Pal.CARD, Pal.INK)
 	_me.font_size = 24
@@ -106,9 +107,22 @@ func _refresh() -> void:
 	_me.text = "%s  ·  tap to rename" % Net.my_name
 	_status.text = Net.status().replace("Online · ", "") if Net.is_up() else Net.status()
 	_status.fg = Pal.GOOD.darkened(0.2) if Net.is_up() else Pal.MUTED
+	# rebuilding under a finger would eat the tap, so only do it when something is different
+	var sig := str([Net.friends, Net.invites.keys(), Net.joining.keys(), Net.friends.keys().map(Net.is_online), Save.mp_tables.keys()])
+	if sig == _sig:
+		return
+	_sig = sig
 	for c in _list.get_children():
 		c.queue_free()
-	_head("Games")
+	for gid: String in Save.mp_tables:
+		var kept := MpGames.make(gid)
+		if kept:
+			_pending_row("Carry on: " + kept.title, _kept_text(Save.mp_tables[gid]), func() -> void:
+				if not open_sheet():
+					table.emit({"mode": "resume", "game": gid}), kept)
+	_head("Games", "History", func() -> void:
+		if not open_sheet():
+			MpHistorySheet.open(self, _host_game))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 14)
@@ -121,7 +135,7 @@ func _refresh() -> void:
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tile.pressed.connect(func() -> void:
 			if not open_sheet():
-				table.emit({"mode": "host", "game": g.id}))
+				_host_game(g.id))
 		grid.add_child(tile)
 	_list.add_child(grid)
 	_head("Friends")
@@ -148,15 +162,54 @@ func _refresh() -> void:
 		_list.add_child(r)
 
 
-func _head(t: String) -> void:
+func _kept_text(t: Dictionary) -> String:
+	var names: Array[String] = []
+	for s: Dictionary in t.get("seats", []):
+		if s.get("pid", "") != Net.my_id:
+			names.append(str(s.name))
+	return "with %s  ·  %s" % [", ".join(names), HistoryList._when(int(t.get("t", 0)))]
+
+
+## A new table, unless one of these was put away half-played: then it's the player's call.
+func _host_game(id: String) -> void:
+	if not Save.mp_tables.has(id):
+		table.emit({"mode": "host", "game": id})
+		return
+	var g := MpGames.make(id)
+	var s := Sheet.open(self)
+	s.dismissable = true
+	s.add_title(g.title)
+	s.add_text(_kept_text(Save.mp_tables[id]))
+	s.add_button("Carry on", "play", g.accent, Ui.on(g.accent), func() -> void: table.emit({"mode": "resume", "game": id}))
+	s.add_button("New table", "next", Pal.BG, Pal.INK, func() -> void: table.emit({"mode": "host", "game": id}))
+	s.show_up()
+
+
+## A section title, with an optional button at its right end.
+func _head(t: String, button := "", cb := Callable()) -> void:
 	var l := Ui.label(t, 30, Pal.INK)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	l.custom_minimum_size = Vector2(0, 44)
+	l.custom_minimum_size = Vector2(0, 52)
 	_list.add_child(l)
+	if button != "":
+		var b := JuicyButton.make(button, "trophy", Pal.CARD, Pal.INK)
+		b.font_size = 22
+		b.radius = 20
+		b.depth = 4.0
+		b.mouse_filter = MOUSE_FILTER_PASS
+		l.mouse_filter = MOUSE_FILTER_PASS
+		l.add_child(b)
+		b.set_anchors_preset(PRESET_TOP_RIGHT)
+		b.offset_left = -160
+		b.offset_right = 0
+		b.offset_top = 0
+		b.offset_bottom = 52
+		b.pressed.connect(cb)
 
 
-func _pending_row(title: String, sub: String, cb: Callable) -> void:
+func _pending_row(title: String, sub: String, cb: Callable, game: MpGame = null) -> void:
 	var r := PendingRow.new()
+	r.game = game
 	r.title = title
 	r.sub = sub
 	r.custom_minimum_size = Vector2(0, 88)
@@ -184,7 +237,7 @@ func _play_with(id: String) -> void:
 	s.dismissable = true
 	s.add_title("Play with %s" % Net.friends[id].name)
 	for g in MpGames.all():
-		s.add_button(g.title, "play", g.accent.darkened(0.1), Color.WHITE, func() -> void:
+		s.add_button(g.title, "play", g.accent, Ui.on(g.accent), func() -> void:
 			table.emit({"mode": "host", "game": g.id, "with": id}))
 	s.show_up()
 
@@ -376,12 +429,19 @@ class Row:
 		Art.circle(self, Vector2(44, size.y * 0.5), 14, Pal.GOOD if on else Pal.LINE)
 		var f: Dictionary = Net.friends.get(id, {})
 		draw_string(Ui.BOLD, Vector2(78, size.y * 0.5 - 2), str(f.get("name", "?")), HORIZONTAL_ALIGNMENT_LEFT, size.x - 270, 32, Pal.INK)
-		draw_string(Ui.REG, Vector2(78, size.y * 0.5 + 30), "online" if on else "offline", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Pal.MUTED)
+		draw_string(Ui.REG, Vector2(78, size.y * 0.5 + 30), ("online" if on else "offline") + _score(), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Pal.MUTED)
+
+
+	## "  ·  3 – 2 to you": games we both sat at.
+	func _score() -> String:
+		var s := MpHistory.against(id)
+		return "" if s[0] + s[1] == 0 else "  ·  you %d – %d them" % s
 
 
 class PendingRow:
 	extends Control
 	signal tapped
+	var game: MpGame
 	var title := ""
 	var sub := ""
 
@@ -392,6 +452,10 @@ class PendingRow:
 
 	func _draw() -> void:
 		Ui.rrect(self, Rect2(Vector2.ZERO, size), Color(Pal.CARD, 0.6), 26)
-		Art.circle(self, Vector2(44, size.y * 0.5), 10, Pal.BRAND)
+		if game:
+			Ui.rrect(self, Rect2(14, size.y * 0.5 - 27, 54, 54), game.accent, 16)
+			game.draw_icon(self, Vector2(41, size.y * 0.5), 42)
+		else:
+			Art.circle(self, Vector2(44, size.y * 0.5), 10, Pal.BRAND)
 		draw_string(Ui.BOLD, Vector2(78, size.y * 0.5 - 2), title, HORIZONTAL_ALIGNMENT_LEFT, size.x - 100, 26, Pal.INK)
 		draw_string(Ui.REG, Vector2(78, size.y * 0.5 + 26), sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - 100, 20, Pal.MUTED)

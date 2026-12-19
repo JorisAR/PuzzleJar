@@ -282,7 +282,7 @@ little mobility, with Gaussian slop on each root move. Undo takes back your move
 - **Packing List:** grown with crossword spacing (words touch only where they cross) in a 6-9 square box,
   then trimmed. Solver picks the slot with the fewest words that fit.
 
-## Multiplayer (prototype: `net/`, `mp/`, `ui/mp_*.gd`)
+## Multiplayer (`net/`, `mp/`, `ui/mp_*.gd`)
 
 Friends and tables with no server of our own. Everything rides on public MQTT brokers over WSS (plain
 `WebSocketPeer`, so web/PWA and Android behave the same). Android needs `permissions/internet=true` in the preset.
@@ -299,22 +299,40 @@ Friends and tables with no server of our own. Everything rides on public MQTT br
   back. Both online once. Presence is a hi every 20 s (online = heard in the last 55 s). Rooms are separate
   random keys sent in an invite over the friend channel, so a table of 4 is the same as a table of 2.
   Nothing connects until a screen calls `Net.acquire()`; the last `release()` closes it. No push when the app is shut.
-- **Games** (`MpGame`): pure rules on a plain Dictionary: `new_state`, `turn`, `apply` (strict, hosts call it on
-  whatever arrives), `winner`, `bot(level)`, `make_view()` returning an `MpView`. Register in `MpGames.all()`.
-  `JarDrop` (four in a row) is the first. Seats are human / bot / open, so bots and solo play are free.
+- **Games** (`MpGame`): pure rules on a plain Dictionary: `new_state(players, seed, first, options)`, `turn` / `actors`
+  (more than one seat may have something to do), `apply` (strict: hosts call it on whatever arrives, and a refused move
+  changes nothing), `winner`, `standing`, `bot(level)`, `options()`, `make_view()` returning an `MpView`. Listed in
+  `MpGames.all()`. Set `hidden` when seats have secrets: `view_state(s, seat)` then decides what a seat is told, and the
+  host sends every guest their own copy. It must give the same answer when fed its own output.
 - **Table** (`MpMatch`): host is authoritative: validates moves, runs bots, numbers states with a version. Clients
   send moves and draw what comes back. Lost messages: stale versions are ignored, the host says its version every
-  3 s and a lagging client asks for a resync, a move is resent until the version moves. A leaver becomes a bot; the
-  host can swap a silent player for a bot. Hidden information would live on the host and go out through a per-seat view.
+  3 s and a lagging client asks for a resync, a move is resent until the version moves. `PROTO` must match at both ends:
+  raise it when the messages or a game's state change shape (and the game's `gen`, so kept tables are dropped).
+- **Seats**: online person (or still open), bot with its own strength, another person on this device, or nobody; each has
+  a colour. Who sat where is remembered per game (`Save.mp_setup`), as are the options (`mp_<id>`).
+- **One device, several people**: open games just carry on with the next player. Games with secrets put up a "Pass to ..."
+  cover first; one tap takes it away.
+- **Table screen** (`MpTable`): laid out like a puzzle: back, title, whose turn, clock, "?", settings (Leave is in there),
+  one line that says what to do. The result is a sheet: standings, marble, Rematch, Change table. A table without online
+  players is kept when you leave (`Save.mp_tables`) and shows up as "Carry on" in the hub.
+- **History** (`MpHistory`, `user://mp_history.dat`): the last 500 results, with a head-to-head per friend.
+- **Marbles**: a win with at least one bot or online person at the table earns one in that game's colour. Saved as
+  `MpGames.MARBLE + index`; look colours up with `Games.marble()`.
+- **Pace**: nobody waits for decoration. Bots answer in 0.2-0.5 s and a tap on the board hurries them, animations stay
+  under 0.4 s and never block input, an unanswered offer is a no after 12 s.
+- **Honey Isle** (`honey_isle.gd` rules, `isle_map.gd` geometry, `isle_bot.gd`, `isle_view.gd`, `isle_art.gd`,
+  `goods_row.gd`): settle, trade and build for 2-4, with our own names for everything. Trading is an offer to everyone
+  (first yes gets it, those who can't pay are never asked), the bank at 4:1 and harbours at 3:1 / 2:1. Building is two
+  taps: the spot, then the spot again. Options: points, shuffled or classic island, trading, fair dice, friendly ants.
+  Bots see only what a player would. Hard wins about 42% against two Normals (33% would be even), in about 23 rounds.
 - **Jam Wars** (`mp/jam_wars.gd`, `risk_map.gd`, `risk_view.gd`): Risk for 2-4 on 24 lands (5x5 grid, pond in the
   middle, bridge over it, four regions worth +3/+3/+4/+4). Lands are dealt evenly; turn = place income
   (max(3, lands/3) + regions) / attack freely (Roll = one round of dice, Blitz = until decided; attacker 3 dice,
   defender 2, ties to the defender; a conquest moves half in) / one move between connected lands. No cards yet.
-  Last one standing wins; after 24 rounds the bigger empire wins. Dice come from a generator stored in the state so a
+  Last one standing wins; after 24 rounds (an option) the bigger empire wins. Dice come from a generator stored in the state so a
   move is a pure function of it. Bots (Easy/Normal/Hard) score attacks by odds, regions held and eliminations; Hard
-  beats Easy 18/24 and Normal 15/24 in 2-player games (`mp_check`). Seats past the minimum start "off"; tap to add a bot.
-  The host can invite more friends from the lobby.
-- **Not done yet:** hand/hidden-info games, 2v2 teams, host migration, chat, a join link for web (`#add=<code>`),
+  beats Easy 18/24 and Normal 15/24 in 2-player games (`mp_check`).
+- **Not done yet:** 2v2 teams, host migration, chat,
   QR codes, Android device test, per-broker health in the UI.
 - `mp_check` (below): crypto, multi-relay dedupe, rules, bots, friends + a full match over loopback with and without
   message loss, and with `-- live` over the real brokers. `-- shots <dir>` makes screenshots.
@@ -335,13 +353,23 @@ lays them over a difficulty's parameters.
   undo steps (a game returns its live stack from `_undo_stack()`), except in the bomb games and Jam Roll,
   which start the same level over.
 - The header shows a play timer (games with tools; arcade games have their own HUD) and a "?" sheet
-  with the rules and win condition from `core/help.gd`.
+  with the rules from `core/help.gd`: every game, puzzle or table, has the same three parts (goal, how, good to know)
+  and one sheet (`HelpSheet`) shows them, scrolling when they don't fit.
 - Hints are locked every round: the first asks, the rest don't, and the total shows on the win sheet.
 - Sticks stay where you first touch; "Sticks follow thumb" in Settings brings back the trailing kind.
 - A puzzle earns its marble once. Replays keep the best time.
 - Difficulty is measured, not just sized: Lilypad rates the deductions needed, Sweet Line tunes the belt
   until a simulated casual player jams 0-88% of the time, Jam Roll scales target and slack, One Thread
   and Glow Jars scale size (and walls).
+
+## Web updates
+
+Godot's service worker serves its saved copy first, and a new version waits until every copy of the page is closed. On a
+phone that can take for ever, and Chrome never finishes its own update check while the game runs (`registration.update()`
+just hangs). So we do it ourselves: `release.ps1` stamps the page and `version.txt` with the build number, and
+`tools/web_update.js` compares the two at the start and whenever the app comes to the front, fetches what's new, and
+`main.gd` reloads as soon as you are on the home screen. `release.ps1` also patches the exported worker so it never fills
+a new cache from the browser's old one.
 
 ## Android
 
@@ -385,9 +413,12 @@ windows get a two-pane home. Notches and home bars go through `Ui.insets()`.
 ```
 main.gd            screen stack + circle-wipe transition
 core/  deck pal games puzzle rules save sfx fx stick colours, registry, seeds + codes, options, storage, audio, motion
-core/help.gd       the "?" text for each game
+core/help.gd       the "?" text for each game: goal, how, more
 ui/    ui icons art card_art juicy_button sheet confetti jar_view game_card game_screen step_slider history_list
-       history_sheet start_sheet options_sheet choice_row home shelf
+       history_sheet start_sheet options_sheet choice_row home shelf help_sheet scroll_box
+ui/mp_*            multiplayer hub, table and history; seat_sheet color_row standings belong to them
+mp/                table games: rules, bot and view per game; mp_match runs a table, mp_history remembers it
+net/               relays, encryption, friends
 games/<id>/        one scene + one script per game; generators / props beside them
 tools/harness      dev-only: generator checks, scripted playthroughs, screenshots
 ```
@@ -396,6 +427,10 @@ tools/harness      dev-only: generator checks, scripted playthroughs, screenshot
 `_layout_play`, `_describe` (it must work off-tree), optionally `_options`, `_state`/`_resume` and
 `_undo_stack`, call `win()` / `lose()`, append one entry to `core/games.gd` (LIST and HOME), a card drawing in
 `ui/game_card.gd` and a help text in `core/help.gd`.
+
+**Adding a table game:** rules in `mp/<id>.gd` (extends `MpGame`), a view (extends `MpView`), append it to
+`MpGames.all()`, a help text, and checks in `tools/mp_check.gd` (options, the screens and store / resume are covered for
+every game in the list already).
 
 **Battery:** the app runs in low-processor mode, so a frame is only drawn when something changed.
 Don't `queue_redraw()` every frame unconditionally: wrap it in `Fx.lively(busy)`, where `busy` is true
@@ -417,7 +452,9 @@ godot --headless --path . res://tools/proto_check.tscn     # Sticker Sheet, Lunc
 godot --headless --path . res://tools/word_check.tscn [-- seeds]   # word game generators + scene playthroughs
 godot --headless --resolution 720x1280 --path . res://tools/spark_check.tscn   # Spark Works
 godot --headless --resolution 720x1280 --path . res://tools/pyr_check.tscn     # Pairs Pyramid
-godot --headless --path . res://tools/mp_check.tscn [-- live]                   # multiplayer: crypto, rules, bots, friends, match
+godot --headless --path . res://tools/mp_check.tscn [-- live]                   # multiplayer: crypto, rules, bots, friends, match, every table screen
+godot --headless --path . res://tools/compile_check.tscn   # every script loads
+godot --headless --path . res://tools/harness.tscn -- sugarexit   # a candy never falls back into the jar it just left
 godot --path . --resolution 720x1280 res://tools/spark_check.tscn -- shots <dir>   # Spark Works screenshots
 godot --path . --resolution 720x1280 res://tools/word_check.tscn -- shots <dir>   # word game screenshots
 ```

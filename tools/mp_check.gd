@@ -1,5 +1,7 @@
 extends Node
 ## Multiplayer checks. godot --headless --path . res://tools/mp_check.tscn
+## `-- isle` only checks Honey Isle, `-- strength` plays Hard against two Normals 300 times,
+## `-- shots <dir>` saves pictures of every screen (needs a window), and
 ## `-- live` also talks to the real public relays (needs internet).
 
 var fails := 0
@@ -14,9 +16,27 @@ func check(ok: bool, what: String) -> void:
 
 func _ready() -> void:
 	Save.persist = false
+	Save.mp_tables = {}
+	Save.mp_setup = {}
+	Save.mp_color = -1
+	Save.marbles = []
+	MpHistory._loaded = true
+	MpHistory._rows = []
 	if OS.get_cmdline_user_args().has("shots"):
 		await _shots(OS.get_cmdline_user_args()[-1])
 		get_tree().quit()
+		return
+	if OS.get_cmdline_user_args().has("strength"): # Hard against two Normals, many times over
+		await _isle_bots(300)
+		get_tree().quit()
+		return
+	if OS.get_cmdline_user_args().has("isle"): # just the island
+		_isle_rules()
+		await _isle_bots()
+		await _isle_net(0)
+		await _isle_net(4)
+		print("MP %s" % ("OK" if fails == 0 else "FAILED (%d)" % fails))
+		get_tree().quit(fails)
 		return
 	_crypt()
 	_multi()
@@ -30,6 +50,15 @@ func _ready() -> void:
 	await _friends_and_match(3) # every third message lost
 	await _risk_net(0)
 	await _risk_net(4)
+	_help()
+	_variants()
+	_isle_rules()
+	await _isle_bots()
+	await _isle_net(0)
+	await _isle_net(4)
+	_table()
+	_old_version()
+	await _screens()
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("ws://"):
 			await _ws_relay(a)
@@ -339,11 +368,10 @@ func _shots(dir: String) -> void:
 
 func _risk_shots(dir: String) -> void:
 	var t := MpTable.new()
-	t.req = {"mode": "bot", "game": "jam_wars"}
+	t.req = {"mode": "host", "game": "jam_wars"}
 	add_child(t)
 	t.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	t.match_.tap_seat(2) # off -> open
-	t.match_.tap_seat(2) # open -> bot
+	t.match_.set_seat(2, "bot")
 	await _shot("risk_lobby", dir)
 	t.match_.start()
 	var m: MpMatch = t.match_
@@ -364,6 +392,8 @@ func _risk_shots(dir: String) -> void:
 	await _shot("risk_attack", dir)
 	m.act({"k": "a", "f": land, "to": tgt, "all": true})
 	await _shot("risk_after", dir)
+	t.queue_free()
+	await _isle_shots(dir)
 
 
 ## Two people (and a bot) playing Jam Wars through rooms, the guest's moves picked by the bot brain.
@@ -377,8 +407,7 @@ func _risk_net(drop: int) -> void:
 	var key: String = a.new_table_code(MpGames.code_char("jam_wars"))
 	var ma := MpMatch.host_game(JamWars.new(), a.my_id, a.my_name, a.open_room(key))
 	var mb := MpMatch.join_game(JamWars.new(), b.my_id, b.my_name, b.open_room(key))
-	ma.tap_seat(2)
-	ma.tap_seat(2) # a bot in seat 2
+	ma.set_seat(2, "bot")
 	await _pump([a, b], [ma, mb], 5.0)
 	check(mb.joined() and ma.seats[2].k == "bot", "guest seated, bot added")
 	ma.start()
@@ -593,3 +622,424 @@ func _risk() -> void:
 		var a: Variant = g.bot(s1, seat, r1, 1)
 		check(g.apply(s1, seat, a) and g.apply(s2, seat, a), "replay step")
 	check(s1 == s2, "replaying the same moves gives the same state")
+
+
+# --- the table itself ------------------------------------------------------------------------
+
+func _help() -> void:
+	for g in Games.LIST:
+		check(Help.has(g.id), "help for " + g.id)
+	for g in MpGames.all():
+		check(Help.has(g.id), "help for " + g.id)
+		check(MpGames.options(g).size() <= 20, "options fit in one number: " + g.id)
+
+
+## Every option of every table game: the state starts, and two bots can play it out.
+func _variants() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	for g in MpGames.all():
+		var list := MpGames.options(g)
+		for i in list.size():
+			for c in list[i].vals.size():
+				var o := Rules.unpack(list, Rules.put(list, 0, i, c))
+				check(o.get(list[i].key, list[i].vals[list[i].def]) == list[i].vals[c], "%s option %s unpacks" % [g.id, list[i].key])
+				var s := g.new_state(g.min_players, 5, 0, o)
+				var n := 0
+				while g.winner(s) == -2 and n < 6000:
+					var seat: int = g.actors(s)[0]
+					if not g.apply(s, seat, g.bot(s, seat, rng, 0)):
+						check(false, "%s %s=%s: bot stuck" % [g.id, list[i].key, list[i].names[c]])
+						break
+					n += 1
+				check(g.winner(s) != -2, "%s %s=%s finishes (%d)" % [g.id, list[i].key, list[i].names[c], n])
+				check(g.standing(s).size() == g.min_players, g.id + " standing lists everyone")
+
+
+## Colours, sharing one device, putting a table away, history and marbles.
+func _table() -> void:
+	var m := MpMatch.host_game(HoneyIsle.new(), "me", "Me", null)
+	m.set_seat(1, "local")
+	m.set_seat(2, "bot", 2)
+	check(m.seats[2].lv == 2 and m.seats[1].k == "local", "seats are what you set")
+	m.set_seat(0, "bot")
+	check(m.seats[0].k == "human", "the host stays seated")
+	m.set_seat(1, "off")
+	check(m.seats[1].k == "local", "can't go under the minimum")
+	var old := int(m.seats[0].c)
+	m.set_color(0, int(m.seats[2].c))
+	check(int(m.seats[2].c) == old, "picking a taken colour swaps")
+	m.start()
+	check(m.seats.size() == 3 and m.here == -1, "a hidden game starts with nobody holding the device")
+	check(m.state.h.size() == 3 and m.shown().h[0].size() == 1 and m.shown().h[1].size() == 1, "nobody's hand shows before the hand-over")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	var passes := 0
+	var n := 0
+	while not m.is_over() and n < 8000:
+		var p := m.pass_to()
+		if p >= 0:
+			m.take(p)
+			passes += 1
+			check(m.shown().h[p].size() == 5 and m.shown().h[1 - p].size() == 1, "you see your own hand only")
+		if m.can_act():
+			m.act(m.game.bot(m.state, m.here, rng, 1))
+		m.tick(0.5)
+		n += 1
+		if n == 60:
+			var kept := m.store()
+			check(m.can_store(), "a table without online players can be kept")
+			var back := MpMatch.resume(HoneyIsle.new(), "me", "Me", bytes_to_var(var_to_bytes(kept)))
+			check(back != null and back.state == m.state and back.here == -1 and back.color_of(0) == m.color_of(0), "it comes back as it was")
+			m = back
+			kept.gen = -1
+			check(MpMatch.resume(HoneyIsle.new(), "me", "Me", kept) == null, "a table from other rules is refused")
+	check(m.is_over() and passes > 4, "two on one device and a bot finish (%d hand-overs)" % passes)
+	var row := MpHistory.add(m)
+	check(not row.is_empty() and MpHistory.add(m).is_empty(), "a result is written down once")
+	check(MpHistory.earns(row) == (m.game.winner(m.state) == 0), "only my own win earns a marble")
+	row.seats[2].k = "local"
+	row.w = 0
+	check(not MpHistory.earns(row), "beating only people on this device earns none")
+	m.reopen()
+	check(m.phase == MpMatch.Phase.LOBBY and m.seats.size() == 4 and m.seats[3].k == "off", "the table can be changed afterwards")
+
+
+func _old_version() -> void:
+	LoopbackTransport.reset()
+	var said := []
+	var a := _peer("Ann", 0)
+	a.acquire()
+	var key: String = a.new_table_code(MpGames.code_char("reversi"))
+	var ma := MpMatch.host_game(Reversi.new(), a.my_id, "Ann", a.open_room(key))
+	ma._on_join({"pid": "x", "name": "Old"}, "x")
+	check(ma.seats[1].k == "open", "an older app isn't seated")
+	var mb := MpMatch.new()
+	mb.host = false
+	mb.me = "b"
+	mb.game = Reversi.new()
+	mb.left.connect(func(why: String) -> void: said.append(why))
+	mb._client_msg({"k": "room", "g": "reversi", "seats": []})
+	check(said.size() == 1 and "older" in said[0], "and is told why")
+	a.release()
+	a.queue_free()
+
+
+# --- Honey Isle --------------------------------------------------------------------------------
+
+func _isle_rules() -> void:
+	var g := HoneyIsle.new()
+	var s := g.new_state(3, 4, 1)
+	check(s.hx.count(HoneyIsle.NONE) == 1 and s.deck.size() == 25, "one beach, 25 cards")
+	check(g.turn(s) == 1 and g.cottage_spots(s, 1).size() == IsleMap.CORNERS, "every corner is free at first")
+	for seed_ in 40:
+		var b := g.new_state(4, seed_, 0)
+		for h in IsleMap.HEXES:
+			for x: int in IsleMap.hex_near[h]:
+				check(not (b.nu[h] in [6, 8] and b.nu[x] in [6, 8]), "no 6 beside an 8")
+	var order: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	while int(s.ph) in [HoneyIsle.COTTAGE, HoneyIsle.PATH]:
+		if int(s.ph) == HoneyIsle.COTTAGE:
+			order.append(g.turn(s))
+		g.apply(s, g.turn(s), g.bot(s, g.turn(s), rng, 2))
+	check(order == [1, 2, 0, 0, 2, 1] and g.turn(s) == 1 and int(s.ph) == HoneyIsle.ROLL, "set up goes round and back (%s)" % str(order))
+	var junk: Array = [null, 3, {}, {"k": "h", "v": 2}, {"k": "e"}, {"k": "buy"}, {"k": "play", "c": 0}, {"k": "d", "c": [1, 0, 0, 0, 0]}, {"k": 4}, {"k": "re", "id": 0, "y": true}, {"k": "no"}, {"k": "b", "x": 3}, {"k": "s", "p": 0}]
+	for a: Variant in junk:
+		var c := s.duplicate(true)
+		check(not g.apply(c, 1, a) and c == s, "refuses %s before the roll" % str(a))
+	s.ph = HoneyIsle.MAIN
+	s.h = [[0, 0, 0, 0, 3], [4, 0, 1, 0, 0], [0, 0, 0, 2, 0]]
+	junk = [{"k": "bt", "g": [4, 0, 0, 0, 0], "w": [0, 0, 0, 0, 2]}, {"k": "bt", "g": [-4, 0, 0, 0, 0], "w": [0, 0, 0, 0, -1]}, {"k": "bt", "g": [4.0, 0, 0, 0, 0], "w": [0, 0, 0, 0, 1]},
+		{"k": "of", "g": [5, 0, 0, 0, 0], "w": [0, 0, 0, 1, 0]}, {"k": "of", "g": [1, 0, 0, 0, 0], "w": [1, 0, 0, 0, 0]}, {"k": "of", "g": [0, 0, 0, 0, 0], "w": [1, 0, 0, 0, 0]},
+		{"k": "r", "e": 0}, {"k": "h", "v": 0}, {"k": "c", "v": 0}, {"k": "buy"}, {"k": "play", "c": HoneyIsle.PICK, "x": 0, "y": 1}, {"k": "roll"}]
+	for a: Variant in junk:
+		var c := s.duplicate(true)
+		check(not g.apply(c, 1, a) and c == s, "refuses %s in a turn" % str(a))
+	# an offer: seat 0 can't pay, seat 2 can
+	check(g.apply(s, 1, {"k": "of", "g": [1, 0, 0, 0, 0], "w": [0, 0, 0, 1, 0]}), "offer made")
+	check(g.actors(s) == [2] and not g.apply(s, 1, {"k": "e"}), "only those who can pay are asked, and the turn waits")
+	check(g.apply(s, 2, {"k": "re", "id": int(s.of.id), "y": true}), "offer taken")
+	check(s.h == [[0, 0, 0, 0, 3], [3, 0, 1, 1, 0], [1, 0, 0, 1, 0]] and s.of.is_empty(), "goods changed hands: %s" % str(s.h))
+	check(g.apply(s, 1, {"k": "of", "g": [1, 0, 0, 0, 0], "w": [0, 0, 0, 1, 0]}) and g.apply(s, 2, {"k": "re", "id": int(s.of.id), "y": false}) and s.of.is_empty() and g.turn(s) == 1, "a no ends the offer, not the turn")
+	# what others may see
+	var v := g.view_state(s, 0)
+	check(v.h[0].size() == 5 and v.h[1] == [-5] and v.deck == [-25] and int(v.rs) == 0 and v.dn == [], "others' goods, the deck and the dice stay hidden")
+	check(g.hand_count(v, 1) == 5, "but not how many")
+	check(g.view_state(v, 0) == v, "a view of a view is the same view (guests look twice)")
+	# same moves, same game
+	var s1 := g.new_state(3, 77, 0)
+	var s2 := s1.duplicate(true)
+	for i in 300:
+		if g.winner(s1) != -2:
+			break
+		var seat: int = g.actors(s1)[0]
+		var a: Variant = g.bot(s1, seat, rng, 1)
+		check(g.apply(s1, seat, a) and g.apply(s2, seat, a), "isle replay step")
+	check(s1 == s2, "isle replays the same")
+
+
+func _isle_sane(g: HoneyIsle, s: Dictionary) -> bool:
+	for i in 5:
+		var n := int(s.bank[i])
+		for p in int(s.n):
+			if int(s.h[p][i]) < 0:
+				return false
+			n += int(s.h[p][i])
+		if n != 19 or int(s.bank[i]) < 0:
+			return false
+	for c in IsleMap.CORNERS:
+		if int(s.co[c]) >= 0:
+			for b: int in IsleMap.corner_near[c]:
+				if int(s.co[b]) >= 0:
+					return false
+	return true
+
+
+func _isle_bots(only_hard := 0) -> void:
+	var g := HoneyIsle.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12
+	var o := {"goal": 10}
+	for set_: Array in [["hard v easy", [2, 0, 0], 16], ["hard v normal", [2, 1, 1], 150], ["normal v easy", [1, 0, 0], 16], ["four normals", [1, 1, 1, 1], 6], ["two hards", [2, 2], 6]]:
+		if only_hard > 0:
+			if set_[0] != "hard v normal":
+				continue
+			set_[2] = only_hard
+		var won := 0
+		var acts := 0
+		var rounds := 0
+		var capped := 0
+		var worst := 0
+		for gi: int in set_[2]:
+			var lv: Array = set_[1]
+			var k := lv.size()
+			var s := g.new_state(k, 300 + gi, gi % k, o)
+			var n := 0
+			while g.winner(s) == -2 and n < 12000:
+				for seat: int in g.actors(s):
+					var t0 := Time.get_ticks_usec()
+					var a: Variant = g.bot(s, seat, rng, lv[(seat + gi) % k])
+					worst = maxi(worst, Time.get_ticks_usec() - t0)
+					if not g.apply(s, seat, a):
+						check(false, "isle bot move legal: %s in phase %d" % [str(a), int(s.ph)])
+						n = 99999
+					break
+				n += 1
+				if not _isle_sane(g, s):
+					check(false, "isle goods or spacing broken")
+					n = 99999
+			check(g.winner(s) != -2, "isle game finished")
+			acts += n
+			rounds += int(s.rd) / k
+			capped += 1 if g.points(s, maxi(0, g.winner(s)), true) < int(s.goal) else 0
+			won += 1 if g.winner(s) >= 0 and (g.winner(s) + gi) % k == 0 else 0
+		print("  isle %s: seat A won %d of %d, ~%d actions, ~%d rounds, %d hit the round limit, slowest bot move %.1f ms" % [set_[0], won, set_[2], acts / set_[2], rounds / set_[2], capped, worst / 1000.0])
+		if set_[1].size() == 3:
+			check(won > set_[2] * 0.36, "%s: better than its share of a third" % set_[0])
+		await get_tree().process_frame
+
+
+## Two people and a bot over rooms: nobody is sent what they shouldn't know, and both ends agree.
+func _isle_net(drop: int) -> void:
+	print("  -- honey isle over rooms, drop_every=%d" % drop)
+	LoopbackTransport.reset()
+	var a := _peer("Ann", 0)
+	var b := _peer("Bo", drop)
+	a.acquire()
+	b.acquire()
+	var key: String = a.new_table_code(MpGames.code_char("honey_isle"))
+	var g := HoneyIsle.new()
+	var ma := MpMatch.host_game(g, a.my_id, "Ann", a.open_room(key))
+	var mb := MpMatch.join_game(HoneyIsle.new(), b.my_id, "Bo", b.open_room(key))
+	mb.my_color = 5
+	ma.set_seat(2, "bot")
+	var list := MpGames.options(g)
+	for i in list.size():
+		if list[i].key == "goal":
+			ma.set_opts(Rules.put(list, 0, i, 0))
+	await _pump([a, b], [ma, mb], 6.0)
+	check(mb.joined() and int(ma.seats[1].c) == 5 and mb.opts == ma.opts, "guest seated in their colour, sees the options")
+	ma.start()
+	await _pump([a, b], [ma, mb], 3.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6
+	var steps := 0
+	var deals := 0
+	while not ma.is_over() and steps < 2500:
+		for m: MpMatch in [ma, mb]:
+			if m.can_act() and g.actors(m.state).has(m.my_seat):
+				m.act(m.game.bot(m.state if m == ma else mb.shown(), m.my_seat, rng, 1))
+				steps += 1
+		if not mb.is_over() and mb.in_play():
+			if mb.state.h[0].size() != 1 or mb.state.h[1].size() != 5 or int(mb.state.rs) != 0:
+				check(false, "guest was told too much")
+				break
+		if not ma.state.of.is_empty():
+			deals += 1
+		await _pump([a, b], [ma, mb], 0.3 if drop == 0 else 1.6)
+	await _pump([a, b], [ma, mb], 8.0)
+	if not ma.is_over():
+		print("  stuck: v %d/%d ph %d t %d pend %s of %s guest of %s owe %s h %s log %s" % [ma.v, mb.v, int(ma.state.ph), int(ma.state.t), str(mb._pend), str(ma.state.of), str(mb.state.of), str(ma.state.owe), str(ma.state.h), str(ma.state.log)])
+	check(ma.is_over(), "isle finished over the net (%d human moves, offers on %d looks)" % [steps, deals])
+	check(mb.v == ma.v and mb.is_over() and mb.state == ma.game.view_state(ma.state, 1), "both ends agree on the final island")
+	a.release()
+	b.release()
+	a.queue_free()
+	b.queue_free()
+
+
+# --- screens ---------------------------------------------------------------------------------
+
+func _full(c: Control) -> Control:
+	add_child(c)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return c
+
+
+## Opens every table and plays it to the end through the real screens, sheets and all.
+func _screens() -> void:
+	print("  -- screens")
+	Save.calm = true
+	Net.factory = func() -> NetTransport: return LoopbackTransport.new()
+	LoopbackTransport.reset()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	for g in MpGames.all():
+		for shared in [false, true]:
+			var t := MpTable.new()
+			t.req = {"mode": "host", "game": g.id}
+			_full(t)
+			t.match_.set_seat(1, "local" if shared else "bot", 0)
+			if g.id == "honey_isle":
+				t.match_.set_seat(2, "bot", 0)
+			await get_tree().process_frame
+			t._main.pressed.emit()
+			check(t.match_.in_play() and t.view.visible and not t._card.visible, g.id + " starts")
+			var jar := Save.marbles.size()
+			var hist := MpHistory.rows().size()
+			var n := 0
+			while not t.match_.is_over() and n < 9000:
+				if t._cover.visible:
+					t._cover.pressed.emit()
+				if t.view.enabled and g.actors(t.match_.state).has(t.match_.here):
+					t.view.act.emit(g.bot(t.match_.state, t.match_.here, rng, 1))
+				t._process(0.5)
+				n += 1
+				if n % 25 == 0:
+					await get_tree().process_frame
+			check(t.match_.is_over(), g.id + " ends on screen")
+			await get_tree().create_timer(0.8).timeout
+			var won := MpHistory.won(MpHistory.rows().back())
+			check(t.open_sheet() != null and MpHistory.rows().size() == hist + 1, g.id + " shows its result")
+			check(Save.marbles.size() == jar + (1 if won and (not shared or g.id == "honey_isle") else 0), g.id + " marble (won %s, shared %s)" % [won, shared])
+			_fits(t.open_sheet(), g.id + " end sheet")
+			t.match_.rematch()
+			await get_tree().create_timer(0.5).timeout
+			check(t.match_.in_play() and not t.match_.is_over() and t.open_sheet() == null, g.id + " rematch")
+			t.queue_free()
+			await get_tree().process_frame
+			check(Save.mp_tables.has(g.id), g.id + " is kept when you leave")
+			var again := MpTable.new()
+			again.req = {"mode": "resume", "game": g.id}
+			_full(again)
+			await get_tree().process_frame
+			check(again.match_.in_play() and again.match_.secs >= 0.0, g.id + " carries on")
+			again.queue_free()
+			Save.mp_tables = {}
+			await get_tree().process_frame
+	var host := _full(Control.new()) as Control
+	for id: String in Help.DATA:
+		HelpSheet.open(host, id, id, Pal.BRAND)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		for c in host.get_children():
+			_fits(c as Sheet, "help for " + id)
+			c.free()
+	host.queue_free()
+	Save.marbles = []
+
+
+func _fits(s: Sheet, what: String) -> void:
+	if s:
+		check(s.card.size.y <= s.size.y and s.card.size.x <= s.size.x, "%s fits (%s in %s)" % [what, s.card.size, s.size])
+
+
+func _isle_shots(dir: String) -> void:
+	seed(5)
+	var t := MpTable.new()
+	t.req = {"mode": "host", "game": "honey_isle"}
+	_full(t)
+	var m := t.match_
+	m.rng.seed = 11
+	m.set_seat(1, "bot")
+	m.set_seat(2, "bot")
+	await _shot("isle_lobby", dir)
+	SeatSheet.open(t, m, 1)
+	await _shot("isle_seat", dir)
+	t.open_sheet().close()
+	m.start()
+	while not m.can_act():
+		await get_tree().process_frame
+	var v := t.view as IsleView
+	v._sel = v._spots[20]
+	v._update()
+	await _shot("isle_setup", dir)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	for k in 4000:
+		if m.is_over() or int(m.state.rd) > 24 and m.can_act() and int(m.state.ph) == HoneyIsle.MAIN and m.state.of.is_empty():
+			break
+		if m.can_act() and m.game.actors(m.state).has(0):
+			m.act(m.game.bot(m.state, 0, rng, 1))
+		m.tick(0.5)
+	m.state.h[0] = [2, 1, 1, 4, 3]
+	m.state.dc[0] = [1, 1, 0, 1, 0]
+	m.state.dv = 0
+	t._sync()
+	await _shot("isle_main", dir)
+	v._press("path")
+	await _shot("isle_path", dir)
+	v._press("path")
+	v._press("trade")
+	await _shot("isle_trade", dir)
+	t.open_sheet().close()
+	await get_tree().create_timer(0.4).timeout
+	v._press("cards")
+	await _shot("isle_cards", dir)
+	t.open_sheet().close()
+	await get_tree().create_timer(0.4).timeout
+	v._play_card(HoneyIsle.PICK)
+	await _shot("isle_pick", dir)
+	t.open_sheet().close()
+	await get_tree().create_timer(0.4).timeout
+	m.state.t = 1
+	m.state.of = {"id": 99, "by": 1, "g": [1, 0, 1, 0, 0], "w": [0, 0, 0, 0, 1], "a": [0, 2, 2]}
+	t._sync()
+	await _shot("isle_offer", dir)
+	m.state.of = {}
+	m.state.t = 0
+	t._menu_sheet()
+	await _shot("isle_menu", dir)
+	t.open_sheet().close()
+	HelpSheet.open(t, "honey_isle", "Honey Isle", t._game.accent)
+	await _shot("isle_help", dir)
+	t.open_sheet().close()
+	m.state.w = 0
+	m.changed.emit()
+	await get_tree().create_timer(1.0).timeout
+	await _shot("isle_end", dir)
+	t.queue_free()
+	var p := MpTable.new()
+	p.req = {"mode": "host", "game": "honey_isle"}
+	_full(p)
+	p.match_.set_seat(1, "local")
+	p.match_.start()
+	await _shot("isle_pass", dir)
+	p.queue_free()
+	var f := _full(MpFriends.new())
+	await _shot("hub", dir)
+	MpHistorySheet.open(f, func(_g: String) -> void: pass)
+	await _shot("history", dir)
+	f.queue_free()

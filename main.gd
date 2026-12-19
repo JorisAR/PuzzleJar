@@ -8,6 +8,7 @@ var _host: Control
 var _wipe: Wipe
 var _drawn := 0
 var _drawn_at := 0
+var _update_found: JavaScriptObject   # kept, or the browser side loses it
 
 
 class Wipe:
@@ -39,15 +40,21 @@ func _ready() -> void:
 	_wipe.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_wipe)
 	_wipe.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	if OS.has_feature("web"):
+		_update_found = JavaScriptBridge.create_callback(func(_a: Array) -> void: _take_update())
+		var up := JavaScriptBridge.get_interface("pjUpdate")
+		if up:
+			up.found = _update_found
+		_ask_update()
 	_show(_make_home(), Pal.BG)
 	if not Net.link.is_empty():
-		open_friends.call_deferred() # opened from a shared link: go straight to the friends screen
+		open_multiplayer.call_deferred() # opened from a shared link: go straight to the multiplayer screen
 
 
 func _make_home() -> Control:
 	var h := HomeScreen.new()
 	h.picked.connect(_play)
-	h.friends.connect(open_friends)
+	h.table_games.connect(open_multiplayer)
 	return h
 
 
@@ -86,7 +93,7 @@ func open_game(id: String, from: Vector2, what: Array = []) -> void:
 	_transition(g, info.color, info.bg, from)
 
 
-func open_friends(from: Vector2 = Vector2(70, 70)) -> void:
+func open_multiplayer(from: Vector2 = Vector2(70, 70)) -> void:
 	if busy:
 		return
 	var f := MpFriends.new()
@@ -100,7 +107,7 @@ func open_table(req: Dictionary, from: Vector2) -> void:
 		return
 	var t := MpTable.new()
 	t.req = req
-	t.closed.connect(open_friends)
+	t.closed.connect(open_multiplayer)
 	_transition(t, Pal.BRAND, Pal.BG, from)
 
 
@@ -130,6 +137,7 @@ func _transition(to: Control, color: Color, bg: Color, from: Vector2) -> void:
 	await t2.finished
 	_wipe.r = 0.0
 	busy = false
+	_take_update()
 
 
 ## Nothing has been drawn for a while and nobody is touching: tick slowly. Input pokes Fx,
@@ -145,7 +153,24 @@ func _process(_dt: float) -> void:
 		Engine.max_fps = fps
 
 
+## Web: is there a newer version? See tools/web_update.js, which calls back once it has fetched one.
+func _ask_update() -> void:
+	JavaScriptBridge.eval("window.pjUpdate && pjUpdate.check()")
+
+
+## Switch to it, but only on the home screen, where a reload costs nothing.
+func _take_update() -> void:
+	if not OS.has_feature("web") or not JavaScriptBridge.eval("!!(window.pjUpdate && pjUpdate.ready)"):
+		return
+	await get_tree().create_timer(0.6).timeout # saves made on the way here get written first
+	if current is HomeScreen and not busy and current.open_sheet() == null:
+		JavaScriptBridge.eval("location.reload()")
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and OS.has_feature("web") and is_node_ready():
+		_ask_update() # an installed app can sit in the background for days without ever asking for news
+		_take_update()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_back()
 

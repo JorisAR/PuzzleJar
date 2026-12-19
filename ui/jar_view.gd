@@ -70,7 +70,7 @@ func drop_one(game_idx: int) -> void:
 
 func _new_marble(idx: int) -> Marble:
 	var m := Marble.new()
-	m.c = Games.LIST[clampi(idx, 0, Games.LIST.size() - 1)].color
+	m.c = Games.marble(idx).color
 	m.p = Vector2(_inner.get_center().x + randf_range(-1, 1) * radius, -radius * 3.0)
 	m.v = Vector2(randf_range(-160, 160), 200)
 	m.rot = randf() * TAU
